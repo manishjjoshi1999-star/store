@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product item with multi-image gallery, pricing, stock, and trend metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "cat": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "price": { "type": "number" },
+        "mrp": { "type": "number" },
+        "rating": { "type": "number" },
+        "ratings": { "type": "number" },
+        "sold": { "type": "number" },
+        "trend": { "type": "number" },
+        "img": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "images": { "type": "array", "description": "Up to 10 verified product image URLs" },
+        "viral": { "type": "boolean" },
+        "stock": { "type": "number" },
+        "active": { "type": "boolean" },
+        "desc": { "type": "string", "maxLength": 2000 },
+        "highlights": { "type": "array", "description": "Up to 10 short bullet highlights" },
+        "deliveryDays": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "cat", "brand", "price", "mrp", "rating", "ratings", "sold", "trend", "img", "images", "viral", "stock", "active", "desc", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Storefront navigation and department category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "route": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "order": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "label", "route", "icon", "order", "active"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Homepage hero banner card.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "sub": { "type": "string", "maxLength": 240 },
+        "img": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "link": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" }
+      },
+      "required": ["id", "headline", "sub", "img", "link", "active", "order"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Promotional discount coupon.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[A-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["percent", "flat"] },
+        "value": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "maxDiscount": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "code", "type", "value", "minOrder", "maxDiscount", "active"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Global storefront branding, homepage section toggles, delivery defaults, and dynamic payment system settings.",
+      "type": "object",
+      "properties": {
+        "logoText": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "tagline": { "type": "string", "maxLength": 60 },
+        "siteTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "siteDesc": { "type": "string", "maxLength": 320 },
+        "defaultPin": { "type": "string", "pattern": "^[0-9]{6}$" },
+        "freeThreshold": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "payProvider": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "payMode": { "type": "string", "enum": ["test", "live"] },
+        "gatewayFeePct": { "type": "number" },
+        "codCharge": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "maxOrder": { "type": "number" },
+        "paymentMethods": { "type": "array", "description": "Up to 20 configurable payment methods" },
+        "upiList": { "type": "array", "description": "Up to 20 configurable merchant UPI IDs" },
+        "bankList": { "type": "array", "description": "Up to 30 configurable net banking banks" },
+        "maintenance": { "type": "boolean" },
+        "homeSections": { "type": "object" },
+        "seeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logoText", "tagline", "siteTitle", "siteDesc", "defaultPin", "freeThreshold", "deliveryFee", "payProvider", "payMode", "gatewayFeePct", "codCharge", "minOrder", "maxOrder", "paymentMethods", "upiList", "bankList", "maintenance", "homeSections", "seeded", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer product review subject to admin approval.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "pid": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "text": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "date": { "type": "string", "maxLength": 20 },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "pid", "userId", "userName", "rating", "text", "date", "approved", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated customer or admin profile with PII, wallet, saved addresses, cart, and wishlist.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 15 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "wallet": { "type": "number" },
+        "defaultPin": { "type": "string", "maxLength": 6 },
+        "savedLocation": { "type": "object" },
+        "addresses": { "type": "array", "description": "Up to 10 saved delivery addresses" },
+        "cart": { "type": "object" },
+        "wish": { "type": "array", "description": "Up to 100 product IDs" },
+        "blocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "wallet", "blocked", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order with line items, shipping address, payment breakdown, and shipment timeline.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "expectedDate": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Confirmed", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"] },
+        "paymentMethod": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "paymentDetail": { "type": "string", "maxLength": 120 },
+        "couponCode": { "type": "string", "maxLength": 32 },
+        "discount": { "type": "number" },
+        "deliveryFee": { "type": "number" },
+        "gatewayFee": { "type": "number" },
+        "codFee": { "type": "number" },
+        "walletUsed": { "type": "number" },
+        "total": { "type": "number" },
+        "address": { "type": "object" },
+        "timeline": { "type": "array" },
+        "items": { "type": "array" }
+      },
+      "required": ["id", "userId", "createdAt", "updatedAt", "expectedDate", "status", "paymentMethod", "discount", "deliveryFee", "gatewayFee", "codFee", "walletUsed", "total", "address", "timeline", "items"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "RBAC admin marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "grantedBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Storefront and admin audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ts": { "type": "string", "format": "date-time" },
+        "actor": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 80 },
+        "detail": { "type": "string", "maxLength": 300 }
+      },
+      "required": ["id", "ts", "actor", "action", "detail"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly readable catalog products managed live by admins."
+    },
+    "/categories/{catId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Publicly readable storefront department categories."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Publicly readable homepage hero banners."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/Coupon" },
+      "description": "Publicly readable promotional discount coupons."
+    },
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Publicly readable store branding, delivery defaults, and admin-configured payment methods."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Product reviews; approved reviews are public, pending reviews require owner or admin."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "PII-isolated user accounts, saved addresses, wallet, cart, and wishlist."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders isolated by userId or accessible by admin."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "RBAC admin registry."
+    },
+    "/logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Admin-only audit activity logs."
+    }
+  }
+}

@@ -1,0 +1,136 @@
+import { SavedLocation } from '../types';
+
+const METRO_PREFIXES = ['11', '40', '56', '60', '70', '50', '41', '38', '12', '20'];
+
+export function computeServiceability(pin: string): {
+  etaDays: number;
+  minutesAvailable: boolean;
+  serviceable: boolean;
+} {
+  const clean = pin.replace(/\D/g, '').slice(0, 6);
+  const firstTwo = clean.slice(0, 2);
+  const isMetro = METRO_PREFIXES.includes(firstTwo);
+  const isSpecial = ['1', '2', '3', '4', '5', '6', '7', '8'].includes(clean[0] || '');
+  return {
+    serviceable: /^\d{6}$/.test(clean) && isSpecial,
+    etaDays: isMetro ? 2 : 4,
+    minutesAvailable: isMetro,
+  };
+}
+
+export async function lookupPincode(pin: string): Promise<SavedLocation> {
+  const clean = pin.replace(/\D/g, '').slice(0, 6);
+  if (!/^\d{6}$/.test(clean)) {
+    throw new Error('Please enter a valid 6-digit Indian pincode.');
+  }
+  const resp = await fetch(`https://api.postalpincode.in/pincode/${clean}`);
+  if (!resp.ok) {
+    throw new Error('Unable to reach pincode service right now.');
+  }
+  const data = await resp.json();
+  const entry = Array.isArray(data) ? data[0] : null;
+  if (!entry || entry.Status !== 'Success' || !Array.isArray(entry.PostOffice) || entry.PostOffice.length === 0) {
+    throw new Error(`No delivery hub found for pincode ${clean}. Please check and try again.`);
+  }
+  const po = entry.PostOffice[0];
+  const svc = computeServiceability(clean);
+  return {
+    pin: clean,
+    city: po.Block && po.Block !== 'NA' ? po.Block : po.District,
+    district: po.District || po.Division || '',
+    state: po.State || 'India',
+    area: po.Name || po.District || '',
+    serviceable: svc.serviceable,
+    etaDays: svc.etaDays,
+    minutesAvailable: svc.minutesAvailable,
+    source: 'pincode',
+  };
+}
+
+export async function searchLocationByArea(query: string): Promise<SavedLocation[]> {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const resp = await fetch(`https://api.postalpincode.in/postoffice/${encodeURIComponent(q)}`);
+  if (!resp.ok) return [];
+  const data = await resp.json();
+  const entry = Array.isArray(data) ? data[0] : null;
+  if (!entry || entry.Status !== 'Success' || !Array.isArray(entry.PostOffice)) return [];
+  const seen = new Set<string>();
+  const out: SavedLocation[] = [];
+  for (const po of entry.PostOffice) {
+    if (!po.Pincode || seen.has(po.Pincode)) continue;
+    seen.add(po.Pincode);
+    const svc = computeServiceability(po.Pincode);
+    out.push({
+      pin: po.Pincode,
+      city: po.Block && po.Block !== 'NA' ? po.Block : po.District,
+      district: po.District || '',
+      state: po.State || 'India',
+      area: po.Name || po.District || '',
+      serviceable: svc.serviceable,
+      etaDays: svc.etaDays,
+      minutesAvailable: svc.minutesAvailable,
+      source: 'search',
+    });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+export async function detectCurrentLocation(): Promise<SavedLocation> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    throw new Error('Geolocation is not supported in your browser.');
+  }
+  const coords = await new Promise<GeolocationCoordinates>((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve(pos.coords),
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          reject(new Error('Location permission denied. Please allow location access or enter your pincode manually.'));
+        } else {
+          reject(new Error('Could not detect GPS coordinates. Please enter pincode manually.'));
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  });
+
+  const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.latitude}&lon=${coords.longitude}&addressdetails=1`;
+  const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+  if (!resp.ok) {
+    throw new Error('Could not resolve your GPS address.');
+  }
+  const data = await resp.json();
+  const addr = data?.address || {};
+  const rawPin = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
+  const city = addr.city || addr.town || addr.village || addr.state_district || addr.county || 'India';
+  const state = addr.state || 'India';
+  const area = addr.suburb || addr.neighbourhood || addr.road || city;
+
+  if (/^\d{6}$/.test(rawPin)) {
+    try {
+      const verified = await lookupPincode(rawPin);
+      return { ...verified, area: area || verified.area, source: 'gps' };
+    } catch {
+      const svc = computeServiceability(rawPin);
+      return {
+        pin: rawPin,
+        city,
+        district: addr.state_district || city,
+        state,
+        area,
+        serviceable: svc.serviceable,
+        etaDays: svc.etaDays,
+        minutesAvailable: svc.minutesAvailable,
+        source: 'gps',
+      };
+    }
+  }
+
+  // Fallback: look up pincode by detected city name
+  const matches = await searchLocationByArea(city);
+  if (matches.length > 0) {
+    return { ...matches[0], area: area || matches[0].area, source: 'gps' };
+  }
+  throw new Error(`Detected ${city}, ${state} but could not auto-match a 6-digit pincode. Please enter it manually.`);
+}
