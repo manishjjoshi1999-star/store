@@ -59,6 +59,7 @@ import {
   expectedDeliveryLabel,
   getProductImages,
 } from './utils/format';
+import { autoDetectIpLocation } from './services/locationService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LocationModal } from './components/LocationModal';
 import { ProductDetailPage } from './components/ProductDetailPage';
@@ -163,6 +164,21 @@ export default function App() {
       onReviews: setCloudReviews,
     });
     return () => unsub();
+  }, []);
+
+  // Auto-detect city & pincode for first-time visitors without a saved location
+  useEffect(() => {
+    if (localStorage.getItem('fk_loc_v2')) return;
+    let cancelled = false;
+    autoDetectIpLocation().then((detected) => {
+      if (cancelled || !detected) return;
+      if (localStorage.getItem('fk_loc_v2')) return;
+      setLocation(detected);
+      localStorage.setItem('fk_loc_v2', JSON.stringify(detected));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Auth Listener

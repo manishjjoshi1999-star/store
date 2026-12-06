@@ -77,60 +77,111 @@ export async function searchLocationByArea(query: string): Promise<SavedLocation
   return out;
 }
 
-export async function detectCurrentLocation(): Promise<SavedLocation> {
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    throw new Error('Geolocation is not supported in your browser.');
-  }
-  const coords = await new Promise<GeolocationCoordinates>((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve(pos.coords),
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
-          reject(new Error('Location permission denied. Please allow location access or enter your pincode manually.'));
-        } else {
-          reject(new Error('Could not detect GPS coordinates. Please enter pincode manually.'));
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
-  });
-
-  const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.latitude}&lon=${coords.longitude}&addressdetails=1`;
-  const resp = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!resp.ok) {
-    throw new Error('Could not resolve your GPS address.');
-  }
-  const data = await resp.json();
-  const addr = data?.address || {};
-  const rawPin = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
-  const city = addr.city || addr.town || addr.village || addr.state_district || addr.county || 'India';
-  const state = addr.state || 'India';
-  const area = addr.suburb || addr.neighbourhood || addr.road || city;
-
-  if (/^\d{6}$/.test(rawPin)) {
+export async function autoDetectIpLocation(): Promise<SavedLocation | null> {
+  const tryEndpoint = async (url: string): Promise<{ pin?: string; city?: string; region?: string; country?: string } | null> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
-      const verified = await lookupPincode(rawPin);
-      return { ...verified, area: area || verified.area, source: 'gps' };
-    } catch {
-      const svc = computeServiceability(rawPin);
+      const resp = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+      if (!resp.ok) return null;
+      const d = await resp.json();
+      if (d && d.success === false) return null;
       return {
-        pin: rawPin,
-        city,
-        district: addr.state_district || city,
-        state,
-        area,
-        serviceable: svc.serviceable,
-        etaDays: svc.etaDays,
-        minutesAvailable: svc.minutesAvailable,
-        source: 'gps',
+        pin: d.postal ? String(d.postal).replace(/\D/g, '').slice(0, 6) : '',
+        city: d.city || '',
+        region: d.region || '',
+        country: d.country_code || d.country || '',
       };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const info =
+    (await tryEndpoint('https://ipwho.is/')) ||
+    (await tryEndpoint('https://ipapi.co/json/'));
+  if (!info) return null;
+
+  const isIndia = !info.country || info.country.toUpperCase() === 'IN' || info.country.toLowerCase() === 'india';
+  if (!isIndia) return null;
+
+  if (info.pin && /^\d{6}$/.test(info.pin)) {
+    try {
+      const verified = await lookupPincode(info.pin);
+      return { ...verified, source: 'gps' };
+    } catch {
+      // continue to city match
     }
   }
 
-  // Fallback: look up pincode by detected city name
-  const matches = await searchLocationByArea(city);
-  if (matches.length > 0) {
-    return { ...matches[0], area: area || matches[0].area, source: 'gps' };
+  if (info.city) {
+    try {
+      const matches = await searchLocationByArea(info.city);
+      if (matches.length > 0) {
+        return { ...matches[0], source: 'gps' };
+      }
+    } catch {
+      // ignore
+    }
   }
-  throw new Error(`Detected ${city}, ${state} but could not auto-match a 6-digit pincode. Please enter it manually.`);
+  return null;
+}
+
+export async function detectCurrentLocation(): Promise<SavedLocation> {
+  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+    try {
+      const coords = await new Promise<GeolocationCoordinates>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => resolve(pos.coords),
+          (err) => reject(err),
+          { enableHighAccuracy: true, timeout: 9000, maximumAge: 60000 }
+        );
+      });
+
+      const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.latitude}&lon=${coords.longitude}&addressdetails=1`;
+      const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (resp.ok) {
+        const data = await resp.json();
+        const addr = data?.address || {};
+        const rawPin = String(addr.postcode || '').replace(/\D/g, '').slice(0, 6);
+        const city = addr.city || addr.town || addr.village || addr.state_district || addr.county || 'India';
+        const state = addr.state || 'India';
+        const area = addr.suburb || addr.neighbourhood || addr.road || city;
+
+        if (/^\d{6}$/.test(rawPin)) {
+          try {
+            const verified = await lookupPincode(rawPin);
+            return { ...verified, area: area || verified.area, source: 'gps' };
+          } catch {
+            const svc = computeServiceability(rawPin);
+            return {
+              pin: rawPin,
+              city,
+              district: addr.state_district || city,
+              state,
+              area,
+              serviceable: svc.serviceable,
+              etaDays: svc.etaDays,
+              minutesAvailable: svc.minutesAvailable,
+              source: 'gps',
+            };
+          }
+        }
+
+        const matches = await searchLocationByArea(city);
+        if (matches.length > 0) {
+          return { ...matches[0], area: area || matches[0].area, source: 'gps' };
+        }
+      }
+    } catch {
+      // GPS denied or blocked on non-HTTPS origin; fall back to IP detection below
+    }
+  }
+
+  const ipLoc = await autoDetectIpLocation();
+  if (ipLoc) return ipLoc;
+
+  throw new Error('Could not auto-detect location. Please enter your 6-digit pincode or city name.');
 }
