@@ -57,6 +57,9 @@ export interface PaymentMethodConfig {
   badge: string;
   instructions: string;
   fee: number;
+  qrImageUrl?: string;
+  upiVpa?: string;
+  accountLabel?: string;
 }
 
 export interface UpiConfig {
@@ -64,6 +67,7 @@ export interface UpiConfig {
   vpa: string;
   label: string;
   enabled: boolean;
+  qrImageUrl?: string;
 }
 
 export interface BankConfig {
@@ -75,6 +79,7 @@ export interface BankConfig {
 export interface HomeSectionsConfig {
   banners: boolean;
   wishlistBand: boolean;
+  preOrders?: boolean;
   viral: boolean;
   deals: boolean;
   trending: boolean;
@@ -176,6 +181,20 @@ export interface OrderItem {
   };
 }
 
+export interface OrderPaymentMeta {
+  methodType: string;
+  merchantUpi?: string;
+  customerUpi?: string;
+  bankName?: string;
+  cardNetwork?: string;
+  cardLast4?: string;
+  cardHolder?: string;
+  utrNumber?: string;
+  paidNow: number;
+  codAdvanceFee: number;
+  codBalanceDue: number;
+}
+
 export interface Order {
   id: string;
   userId: string;
@@ -183,9 +202,18 @@ export interface Order {
   createdAt: unknown;
   updatedAt?: unknown;
   expectedDate: string;
-  status: 'Confirmed' | 'Packed' | 'Shipped' | 'Out for Delivery' | 'Delivered' | 'Cancelled';
+  status:
+    | 'Pending Verification'
+    | 'Confirmed'
+    | 'Packed'
+    | 'Shipped'
+    | 'Out for Delivery'
+    | 'Delivered'
+    | 'Cancelled';
   paymentMethod: string;
   paymentDetail?: string;
+  paymentProofUrl?: string;
+  paymentMeta?: OrderPaymentMeta;
   couponCode?: string;
   discount: number;
   deliveryFee: number;

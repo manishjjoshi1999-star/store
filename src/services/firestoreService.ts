@@ -29,6 +29,7 @@ import {
 import {
   buildSeedProducts,
   DEFAULT_STORE_CONFIG,
+  getPreOrderSeedProducts,
   SEED_BANNERS,
   SEED_CATEGORIES,
   SEED_COUPONS,
@@ -46,7 +47,7 @@ export function subscribePublicCatalog(callbacks: {
 
   unsubs.push(
     onSnapshot(
-      query(collection(db, 'products'), limit(250)),
+      query(collection(db, 'products'), limit(500)),
       (snap) => {
         const items = snap.docs.map((d) => d.data() as Product);
         callbacks.onProducts(items);
@@ -268,6 +269,49 @@ export async function seedCatalogToFirestore(force = false): Promise<number> {
   }
 }
 
+export async function syncPreOrderCatalogToFirestore(): Promise<number> {
+  const cfgRef = doc(db, 'storeConfig', 'main');
+  try {
+    const existingCfg = await getDoc(cfgRef);
+    const preOrderCat = SEED_CATEGORIES.find((c) => c.id === 'preorder');
+    const preOrderProducts = getPreOrderSeedProducts();
+
+    const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, unknown> }> = [];
+    if (preOrderCat) {
+      ops.push({ ref: doc(db, 'categories', preOrderCat.id), data: { ...preOrderCat } });
+    }
+    for (const p of preOrderProducts) {
+      ops.push({ ref: doc(db, 'products', p.id), data: { ...p, updatedAt: serverTimestamp() } });
+    }
+    if (existingCfg.exists()) {
+      const data = existingCfg.data() as StoreConfig;
+      ops.push({
+        ref: cfgRef,
+        data: {
+          ...data,
+          homeSections: {
+            ...DEFAULT_STORE_CONFIG.homeSections,
+            ...(data.homeSections || {}),
+            preOrders: data.homeSections?.preOrders ?? true,
+          },
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+    for (let i = 0; i < ops.length; i += 350) {
+      const batch = writeBatch(db);
+      for (const op of ops.slice(i, i + 350)) {
+        batch.set(op.ref, op.data);
+      }
+      await batch.commit();
+    }
+    await writeActivityLog('SYNC_PREORDER', `Published ${preOrderProducts.length} Pre-Order 3D drops (₹499–₹1,499)`);
+    return preOrderProducts.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'products/po1');
+  }
+}
+
 export async function writeActivityLog(action: string, detail: string): Promise<void> {
   const id = 'lg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
   const actor = (auth.currentUser?.email || auth.currentUser?.uid || 'Admin').slice(0, 160);
@@ -449,6 +493,9 @@ export async function placeOrderInFirestore(
 ): Promise<void> {
   const uid = auth.currentUser?.uid;
   if (!uid) throw new Error('Authentication required to place order.');
+  if (!orderDraft.paymentProofUrl || !orderDraft.paymentProofUrl.startsWith('data:image/')) {
+    throw new Error('Payment proof screenshot is required before placing order.');
+  }
 
   try {
     const batch = writeBatch(db);
@@ -457,7 +504,9 @@ export async function placeOrderInFirestore(
       ...orderDraft,
       userId: uid,
       userEmail: auth.currentUser?.email || '',
-      status: 'Confirmed',
+      status: 'Pending Verification',
+      paymentDetail: (orderDraft.paymentDetail || '').slice(0, 240),
+      paymentProofUrl: orderDraft.paymentProofUrl.slice(0, 250000),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -481,6 +530,16 @@ export async function placeOrderInFirestore(
     });
 
     await batch.commit();
+
+    // Save customer's verified mobile & name to profile separately (rules split wallet updates from profile updates)
+    try {
+      await updateUserProfileFields(uid, {
+        mobile: orderDraft.address.mobile.slice(0, 15),
+        name: orderDraft.address.name.slice(0, 100),
+      });
+    } catch {
+      // Non-critical if profile update skips
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `orders/${orderDraft.id}`);
   }

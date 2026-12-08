@@ -83,12 +83,12 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="hdr-inner">
         {/* ROW 1 */}
         <div className="hdr-r1">
-          <a href="#/" className="logo fk-logo-pill" aria-label="Flipkart Home">
+          <a href="#/" className="logo fk-logo-pill" aria-label="Flipkart Explore Plus + Mega Offer Deals Home">
             <span className="fk-logo-row">
               <span className="fk-logo-plane" aria-hidden="true">✈</span>
               <span className="fk-logo-text">{storeConfig.logoText || 'Flipkart'}</span>
             </span>
-            <span className="fk-tagline">{storeConfig.tagline || 'Explore Plus ✦'}</span>
+            <span className="fk-tagline">{storeConfig.tagline || 'Explore Plus + Mega Offer Deals ✦'}</span>
           </a>
 
           <button type="button" className="hdr-loc" onClick={onOpenLocation}>
@@ -121,7 +121,7 @@ export const Header: React.FC<HeaderProps> = ({
                   onSearchChange(e.target.value);
                   setSuggestOpen(true);
                 }}
-                placeholder="Search for iPhone 16, MacBook, Sneakers, Appliances, Books and More"
+                placeholder="Search for GTA 6, GTA 5, iPhone 16, Kurtis, Smart TVs, Sneakers & Mega Deals"
                 aria-label="Search products"
               />
               {searchQuery && (
@@ -147,7 +147,7 @@ export const Header: React.FC<HeaderProps> = ({
                       onOpenProduct(item.id);
                     }}
                   >
-                    <img src={getProductImages(item)[0]} alt={item.name} />
+                    <img src={getProductImages(item)[0]} alt={item.name} referrerPolicy="no-referrer" />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {item.name}
@@ -296,6 +296,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenProduct,
 }) => {
   const [bannerOffset, setBannerOffset] = useState(0);
+  const [preAudFilter, setPreAudFilter] = useState<'ALL' | 'Trending Games' | 'Tech' | 'For Men' | 'For Women' | 'For Kids' | 'Daily Home'>('ALL');
 
   const activeBanners = useMemo(
     () => banners.filter((b) => b.active).sort((a, b) => a.order - b.order),
@@ -303,6 +304,33 @@ export const HomePage: React.FC<HomePageProps> = ({
   );
 
   const activeProducts = useMemo(() => products.filter((p) => p.active), [products]);
+
+  const gamingPreOrders = useMemo(
+    () =>
+      activeProducts
+        .filter(
+          (p) =>
+            p.cat === 'preorder' &&
+            (p.price === 1899 || (p.highlights?.[0] || '').includes('Trending Games'))
+        )
+        .sort((a, b) => b.trend - a.trend),
+    [activeProducts]
+  );
+
+  const preOrderTop = useMemo(
+    () =>
+      activeProducts
+        .filter((p) => {
+          if (p.cat !== 'preorder') return false;
+          if (preAudFilter === 'ALL') return true;
+          const tag = (p.highlights?.[0] || '') + ' ' + p.name;
+          if (preAudFilter === 'Tech') return tag.includes('Tech & Gadgets');
+          return tag.includes(preAudFilter);
+        })
+        .sort((a, b) => b.trend - a.trend)
+        .slice(0, 20),
+    [activeProducts, preAudFilter]
+  );
 
   const viralTop = useMemo(
     () =>
@@ -322,7 +350,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   );
 
   const trendingTop = useMemo(
-    () => [...activeProducts].sort((a, b) => b.trend - a.trend).slice(0, 15),
+    () => [...activeProducts].sort((a, b) => b.trend - a.trend).slice(0, 20),
     [activeProducts]
   );
 
@@ -409,7 +437,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               return (
                 <div key={p.id} className="wish-card" onClick={() => onOpenProduct(p.id)}>
                   <div className="wish-card-img">
-                    <img src={getProductImages(p)[0]} alt={p.name} />
+                    <img src={getProductImages(p)[0]} alt={p.name} referrerPolicy="no-referrer" />
                   </div>
                   <div className="wish-card-foot">
                     <span className="wish-card-name">{p.name}</span>
@@ -418,6 +446,86 @@ export const HomePage: React.FC<HomePageProps> = ({
                 </div>
               );
             })}
+          </div>
+        </section>
+      )}
+
+      {/* TRENDING AAA GAMES PRE-ORDER @ ₹1,899 (GTA 6, GTA 5 & COLLECTOR EDITIONS) */}
+      {(hs.preOrders ?? true) && gamingPreOrders.length > 0 && (
+        <section className="sec-block">
+          <div className="sec-head" style={{ background: 'linear-gradient(90deg, #0f172a 0%, #1e3a8a 60%, #4c1d95 100%)', color: '#fff' }}>
+            <div>
+              <h2 className="sec-title" style={{ color: '#fff' }}>🎮 Trending AAA Games Pre-Order @ ₹1,899 Only</h2>
+              <p className="sec-sub" style={{ color: '#dbeafe' }}>
+                GTA VI, GTA V, Red Dead 2, Cyberpunk 2077, Black Myth: Wukong, Elden Ring, God of War Ragnarök, Black Ops 6 &amp; Forza Horizon 5 · PS5 / Xbox / PC
+              </p>
+            </div>
+            <a href="#/c/gaming" className="sec-view-btn" style={{ background: '#ffe500', color: '#172b4d', fontWeight: 800 }}>
+              View All Games ({gamingPreOrders.length})
+            </a>
+          </div>
+          <div className="prod-grid-5">
+            {gamingPreOrders.slice(0, 10).map((p) => (
+              <ProductCard
+                key={p.id}
+                product={p}
+                wished={wishSet.has(p.id)}
+                location={location}
+                onToggleWish={onToggleWish}
+                onShare={onShare}
+                onOpen={onOpenProduct}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* PRE-ORDER LAUNCH DROPS (₹499 - ₹1,499 + GAMES ₹1,899) */}
+      {(hs.preOrders ?? true) && activeProducts.some((p) => p.cat === 'preorder') && (
+        <section className="sec-block">
+          <div className="sec-head preorder-sec-head">
+            <div>
+              <h2 className="sec-title">🚀 Mega Pre-Order Launch Drops (₹499 – ₹1,899)</h2>
+              <p className="sec-sub">GTA 6 &amp; AAA Games (₹1,899) + Men, Women &amp; Kids Viral Drops (₹499–₹1,499) · 6–7 Full-Size Photos &amp; Video Reels</p>
+            </div>
+            <a href="#/c/preorder" className="sec-view-btn" style={{ background: 'linear-gradient(90deg, #6d28d9, #2874f0)' }}>
+              View All {activeProducts.filter((p) => p.cat === 'preorder').length} Pre-Orders
+            </a>
+          </div>
+          <div className="audience-bar">
+            {(
+              [
+                ['ALL', 'All Pre-Order Drops'],
+                ['Trending Games', '🎮 Trending Games @ ₹1,899'],
+                ['For Men', '👔 Men Daily Use'],
+                ['For Women', '👜 Women & Beauty'],
+                ['For Kids', '🧸 Kids Study & Play'],
+                ['Daily Home', '🏠 Home & Kitchen'],
+                ['Tech', '🎧 Viral Tech'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                className={`aud-chip ${preAudFilter === k ? 'active' : ''}`}
+                onClick={() => setPreAudFilter(k)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+          <div className="prod-grid-5">
+            {preOrderTop.map((p) => (
+              <ProductCard
+                key={p.id}
+                product={p}
+                wished={wishSet.has(p.id)}
+                location={location}
+                onToggleWish={onToggleWish}
+                onShare={onShare}
+                onOpen={onOpenProduct}
+              />
+            ))}
           </div>
         </section>
       )}
@@ -591,10 +699,21 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
   const [sortBy, setSortBy] = useState<'trend' | 'price_asc' | 'price_desc' | 'discount' | 'rating'>('trend');
   const [brandFilter, setBrandFilter] = useState<string>('ALL');
   const [minRating, setMinRating] = useState<number>(0);
+  const [audFilter, setAudFilter] = useState<'ALL' | 'Trending Games' | 'Tech' | 'For Men' | 'For Women' | 'For Kids' | 'Daily Home'>('ALL');
 
   const baseList = useMemo(() => {
     const active = products.filter((p) => p.active);
     if (mode === 'category' && categoryId) {
+      if (categoryId === 'gaming') {
+        return active.filter(
+          (p) =>
+            p.cat === 'gaming' ||
+            (p.highlights?.[0] || '').includes('Trending Games') ||
+            /gta|playstation|ps5|cyberpunk|wukong|red dead|spider-man|elden|fc 25|forza|hogwarts|black ops|ragnarök|gaming mouse/i.test(
+              p.name
+            )
+        );
+      }
       return active.filter((p) => p.cat === categoryId);
     }
     if (mode === 'search' && searchQuery.trim()) {
@@ -619,6 +738,11 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
     const list = baseList.filter((p) => {
       if (brandFilter !== 'ALL' && p.brand !== brandFilter) return false;
       if (p.rating < minRating) return false;
+      if (categoryId === 'preorder' && audFilter !== 'ALL') {
+        const tag = (p.highlights?.[0] || '') + ' ' + p.name;
+        if (audFilter === 'Tech') return tag.includes('Tech & Gadgets');
+        if (!tag.includes(audFilter)) return false;
+      }
       return true;
     });
     return [...list].sort((a, b) => {
@@ -628,9 +752,14 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
       if (sortBy === 'discount') return discountPct(b.price, b.mrp) - discountPct(a.price, a.mrp);
       return b.trend - a.trend;
     });
-  }, [baseList, brandFilter, minRating, sortBy]);
+  }, [baseList, brandFilter, minRating, sortBy, categoryId, audFilter]);
 
-  const catLabel = categories.find((c) => c.id === categoryId)?.label || categoryId || 'Products';
+  const catLabel =
+    categoryId === 'preorder'
+      ? 'Pre-Order Launch Drops (₹499 – ₹1,899)'
+      : categoryId === 'gaming'
+      ? 'Trending Games Pre-Order (₹1,899) & Consoles'
+      : categories.find((c) => c.id === categoryId)?.label || categoryId || 'Products';
   const title =
     mode === 'trending'
       ? 'Trending Market Hits'
@@ -713,6 +842,31 @@ export const CatalogPage: React.FC<CatalogPageProps> = ({
               ))}
             </div>
           </div>
+
+          {categoryId === 'preorder' && (
+            <div className="audience-bar" style={{ borderRadius: 8, marginBottom: 12, border: '1px solid #e6e8ec' }}>
+              {(
+                [
+                  ['ALL', 'All Pre-Orders'],
+                  ['Trending Games', '🎮 Trending Games @ ₹1,899'],
+                  ['For Men', '👔 Men Daily Use'],
+                  ['For Women', '👜 Women & Beauty'],
+                  ['For Kids', '🧸 Kids Study & Play'],
+                  ['Daily Home', '🏠 Home & Kitchen'],
+                  ['Tech', '🎧 Viral Tech'],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`aud-chip ${audFilter === k ? 'active' : ''}`}
+                  onClick={() => setAudFilter(k)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
 
           {filtered.length === 0 ? (
             <div className="empty-state">
@@ -798,8 +952,9 @@ export const Footer: React.FC<{ storeConfig: StoreConfig; isAdmin: boolean }> = 
         <div className="ftr-bottom">
           <div className="ftr-bot-links">
             {isAdmin && <a href="#/admin" className="ftr-bot-link">⚙️ Live Admin Console</a>}
-            <a href="#/trending" className="ftr-bot-link">⚡ Trending Deals</a>
-            <span style={{ color: '#999' }}>© 2007–2026 {storeConfig.logoText || 'Flipkart'}</span>
+            <a href="#/c/gaming" className="ftr-bot-link">🎮 AAA Games Pre-Order</a>
+            <a href="#/trending" className="ftr-bot-link">⚡ Mega Offer Deals</a>
+            <span style={{ color: '#999' }}>© 2007–2026 {storeConfig.logoText || 'Flipkart'} Explore Plus + Mega Offer Deals</span>
           </div>
           <div className="ftr-pay-badges">
             {enabledMethods.map((m) => (

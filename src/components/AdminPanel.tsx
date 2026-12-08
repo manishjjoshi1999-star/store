@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   CreditCard,
   Plus,
+  QrCode,
   RefreshCw,
   Save,
   Shield,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -23,7 +27,7 @@ import {
   UserProfile,
 } from '../types';
 import { BOOTSTRAPPED_ADMIN_EMAIL } from '../firebase';
-import { formatINR, getProductImages } from '../utils/format';
+import { compressQrCodeImage, formatINR, getProductImages } from '../utils/format';
 
 type AdminTab =
   | 'dashboard'
@@ -54,6 +58,7 @@ interface AdminPanelProps {
   adminList: AdminRecord[];
   onOpenAuth: () => void;
   onSeedCatalog: (force?: boolean) => Promise<number>;
+  onSyncPreOrders: () => Promise<number>;
   onSaveProduct: (p: Product) => Promise<void>;
   onDeleteProduct: (pid: string) => Promise<void>;
   onSaveStoreConfig: (cfg: StoreConfig) => Promise<void>;
@@ -88,6 +93,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   adminList,
   onOpenAuth,
   onSeedCatalog,
+  onSyncPreOrders,
   onSaveProduct,
   onDeleteProduct,
   onSaveStoreConfig,
@@ -125,14 +131,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [pmBadge, setPmBadge] = useState('');
   const [pmFee, setPmFee] = useState('0');
   const [pmInstr, setPmInstr] = useState('');
+  const [pmUpiVpa, setPmUpiVpa] = useState('');
+  const [pmAccountLabel, setPmAccountLabel] = useState('');
+  const [pmQrUrl, setPmQrUrl] = useState('');
 
   // New UPI & Bank inputs
   const [newUpiVpa, setNewUpiVpa] = useState('');
   const [newUpiLabel, setNewUpiLabel] = useState('');
+  const [newUpiQr, setNewUpiQr] = useState('');
   const [newBankName, setNewBankName] = useState('');
 
-  // Order filter
+  // Order filter & proof modal
   const [ordStatusFilter, setOrdStatusFilter] = useState('ALL');
+  const [inspectingOrder, setInspectingOrder] = useState<Order | null>(null);
 
   // New Category / Banner / Coupon drafts
   const [catLabel, setCatLabel] = useState('');
@@ -171,6 +182,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || p.id.toLowerCase().includes(q);
     });
   }, [products, prodSearch, prodCat]);
+
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'Pending Verification').length,
+    [orders]
+  );
 
   const totalRevenue = useMemo(
     () => orders.filter((o) => o.status !== 'Cancelled').reduce((s, o) => s + (o.total || 0), 0),
@@ -274,6 +290,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             onClick={async () => {
               setSeeding(true);
               try {
+                const count = await onSyncPreOrders();
+                onToast(`Published ${count} Pre-Order 3D & Gaming drops (₹499–₹1,899) to Cloud!`, 'ok');
+              } finally {
+                setSeeding(false);
+              }
+            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderColor: '#c4b5fd', color: '#6d28d9' }}
+          >
+            <RefreshCw size={13} /> {seeding ? 'Syncing...' : 'Sync Pre-Orders & Gaming (₹499–₹1,899)'}
+          </button>
+          <button
+            type="button"
+            className="btn-outline btn-sm"
+            disabled={seeding}
+            onClick={async () => {
+              setSeeding(true);
+              try {
                 const count = await onSeedCatalog(true);
                 onToast(`Synced ${count} catalog products & defaults to Firestore!`, 'ok');
               } finally {
@@ -300,7 +333,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 ['dashboard', 'Dashboard', ''],
                 ['products', 'Products & Images', String(products.length)],
                 ['payments', 'Payment System', String(storeConfig.paymentMethods.filter((m) => m.enabled).length)],
-                ['orders', 'Orders & Tracking', String(orders.length)],
+                ['orders', 'Orders & Proof Verify', pendingOrdersCount > 0 ? `${pendingOrdersCount} NEW` : String(orders.length)],
                 ['categories', 'Categories', String(categories.length)],
                 ['banners', 'Banners & Home', String(banners.length)],
                 ['coupons', 'Promo Coupons', String(coupons.length)],
@@ -318,7 +351,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               >
                 <span>{lbl}</span>
                 {badge && (
-                  <span style={{ fontSize: 11, background: '#eef4ff', color: '#2874f0', padding: '1px 7px', borderRadius: 999 }}>
+                  <span style={{ fontSize: 11, background: k === 'orders' && pendingOrdersCount > 0 ? '#fff3e0' : '#eef4ff', color: k === 'orders' && pendingOrdersCount > 0 ? '#e65100' : '#2874f0', padding: '1px 7px', borderRadius: 999, fontWeight: 700 }}>
                     {badge}
                   </span>
                 )}
@@ -374,7 +407,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button type="button" className="btn-primary btn-sm" onClick={() => { setTab('products'); openNewProductModal(); }}>+ Add Product</button>
                     <button type="button" className="btn-outline btn-sm" onClick={() => setTab('payments')}>Configure UPI / COD / Gateways</button>
-                    <button type="button" className="btn-outline btn-sm" onClick={() => setTab('orders')}>Update Orders ({orders.length})</button>
+                    <button
+                      type="button"
+                      className="btn-outline btn-sm"
+                      style={pendingOrdersCount > 0 ? { borderColor: '#f59e0b', color: '#b45309', background: '#fff8e1', fontWeight: 700 } : undefined}
+                      onClick={() => {
+                        setTab('orders');
+                        if (pendingOrdersCount > 0) setOrdStatusFilter('Pending Verification');
+                      }}
+                    >
+                      Verify Orders ({pendingOrdersCount} Pending / {orders.length} Total)
+                    </button>
                   </div>
                 </div>
               </div>
@@ -426,7 +469,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <tr key={p.id}>
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 10, maxWidth: 260 }}>
-                              <img src={imgs[0]} alt={p.name} className="adm-thumb" />
+                              <img src={imgs[0]} alt={p.name} className="adm-thumb" referrerPolicy="no-referrer" />
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                                 <div style={{ fontSize: 11, color: '#666' }}>{p.brand} · {p.cat}</div>
@@ -565,8 +608,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <input className="inp" type="number" step="0.1" value={cfgDraft.gatewayFeePct} onChange={(e) => setCfgDraft({ ...cfgDraft, gatewayFeePct: Number(e.target.value) || 0 })} />
                   </div>
                   <div className="field">
-                    <label>COD Handling Charge (₹)</label>
-                    <input className="inp" type="number" value={cfgDraft.codCharge} onChange={(e) => setCfgDraft({ ...cfgDraft, codCharge: Number(e.target.value) || 0 })} />
+                    <label>COD Advance Delivery Charge (₹ — min ₹349 enforced)</label>
+                    <input className="inp" type="number" min={349} value={cfgDraft.codCharge} onChange={(e) => setCfgDraft({ ...cfgDraft, codCharge: Math.max(349, Number(e.target.value) || 349) })} />
                   </div>
                   <div className="field">
                     <label>Free Delivery Above (₹)</label>
@@ -589,11 +632,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
               {/* Payment Methods CRUD */}
               <div style={{ border: '1px solid #e6e8ec', borderRadius: 8, padding: 14, marginBottom: 16 }}>
-                <div style={{ fontWeight: 700, marginBottom: 10 }}>Checkout Payment Methods ({cfgDraft.paymentMethods.length})</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700 }}>
+                    Checkout Payment Methods ({cfgDraft.paymentMethods.length})
+                  </div>
+                  <span style={{ fontSize: 11.5, color: '#64748b' }}>
+                    Upload a custom QR image per method or leave blank for auto-generated live scannable UPI QR.
+                  </span>
+                </div>
                 <div style={{ display: 'grid', gap: 10, marginBottom: 14 }}>
                   {cfgDraft.paymentMethods.map((m, idx) => (
-                    <div key={m.id} style={{ border: '1px solid #e6e8ec', borderRadius: 8, padding: 12, background: m.enabled ? '#fff' : '#f8f9fb' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.8fr 1fr 0.6fr auto auto', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                    <div key={m.id} style={{ border: '1px solid #d8e2f3', borderRadius: 8, padding: 12, background: m.enabled ? '#fff' : '#f8f9fb' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 0.85fr 1fr 0.55fr auto auto', gap: 8, alignItems: 'center', marginBottom: 8 }}>
                         <input
                           className="adm-inp"
                           value={m.name}
@@ -653,21 +703,76 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           />
                           Active
                         </label>
-                        <button
-                          type="button"
-                          className="btn-outline btn-sm"
-                          style={{ color: '#c62828' }}
-                          onClick={() => {
-                            const next = cfgDraft.paymentMethods.filter((item) => item.id !== m.id);
+                        <div style={{ display: 'inline-flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="btn-outline btn-sm"
+                            disabled={idx === 0}
+                            title="Move Up"
+                            onClick={() => {
+                              if (idx === 0) return;
+                              const next = [...cfgDraft.paymentMethods];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              setCfgDraft({ ...cfgDraft, paymentMethods: next });
+                            }}
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-outline btn-sm"
+                            disabled={idx === cfgDraft.paymentMethods.length - 1}
+                            title="Move Down"
+                            onClick={() => {
+                              if (idx === cfgDraft.paymentMethods.length - 1) return;
+                              const next = [...cfgDraft.paymentMethods];
+                              [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                              setCfgDraft({ ...cfgDraft, paymentMethods: next });
+                            }}
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-outline btn-sm"
+                            style={{ color: '#c62828' }}
+                            title="Delete Payment Method"
+                            onClick={() => {
+                              const next = cfgDraft.paymentMethods.filter((item) => item.id !== m.id);
+                              setCfgDraft({ ...cfgDraft, paymentMethods: next });
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="form-2col" style={{ marginBottom: 8 }}>
+                        <input
+                          className="adm-inp"
+                          value={m.upiVpa || ''}
+                          onChange={(e) => {
+                            const next = [...cfgDraft.paymentMethods];
+                            next[idx] = { ...m, upiVpa: e.target.value };
                             setCfgDraft({ ...cfgDraft, paymentMethods: next });
                           }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                          placeholder="Dedicated Method UPI VPA (optional, e.g. phonepe@ybl)"
+                        />
+                        <input
+                          className="adm-inp"
+                          value={m.accountLabel || ''}
+                          onChange={(e) => {
+                            const next = [...cfgDraft.paymentMethods];
+                            next[idx] = { ...m, accountLabel: e.target.value };
+                            setCfgDraft({ ...cfgDraft, paymentMethods: next });
+                          }}
+                          placeholder="Merchant / Account / IMPS Details (optional)"
+                        />
                       </div>
+
                       <input
                         className="adm-inp"
-                        style={{ width: '100%' }}
+                        style={{ width: '100%', marginBottom: 8 }}
                         value={m.instructions}
                         onChange={(e) => {
                           const next = [...cfgDraft.paymentMethods];
@@ -676,6 +781,76 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         }}
                         placeholder="Customer instructions shown at checkout..."
                       />
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: '8px 10px', background: '#f8fafc', borderRadius: 6, border: '1px dashed #cbd5e1' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          {m.qrImageUrl ? (
+                            <img src={m.qrImageUrl} alt={`${m.name} QR`} style={{ width: 44, height: 44, objectFit: 'contain', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' }} />
+                          ) : (
+                            <div style={{ width: 44, height: 44, borderRadius: 6, border: '1px solid #e2e8f0', background: '#eef4ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#2874f0' }}>
+                              <QrCode size={22} />
+                            </div>
+                          )}
+                          <div style={{ fontSize: 11.5 }}>
+                            <div style={{ fontWeight: 700, color: m.qrImageUrl ? '#15803d' : '#1d4ed8' }}>
+                              {m.qrImageUrl ? '✓ Custom Method QR Active' : '⚡ Auto Dynamic UPI QR Active'}
+                            </div>
+                            <div style={{ color: '#64748b' }}>
+                              Upload custom QR image or paste QR URL for {m.name}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <input
+                            className="adm-inp"
+                            style={{ width: 190 }}
+                            value={m.qrImageUrl?.startsWith('data:') ? '' : m.qrImageUrl || ''}
+                            onChange={(e) => {
+                              const next = [...cfgDraft.paymentMethods];
+                              next[idx] = { ...m, qrImageUrl: e.target.value.trim() };
+                              setCfgDraft({ ...cfgDraft, paymentMethods: next });
+                            }}
+                            placeholder="Paste QR URL (optional)"
+                          />
+                          <label className="btn-outline btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, margin: 0 }}>
+                            <Upload size={12} /> Upload QR
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              style={{ display: 'none' }}
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                try {
+                                  const dataUrl = await compressQrCodeImage(file);
+                                  const next = [...cfgDraft.paymentMethods];
+                                  next[idx] = { ...m, qrImageUrl: dataUrl };
+                                  setCfgDraft({ ...cfgDraft, paymentMethods: next });
+                                  onToast(`QR attached for ${m.name}. Click "Publish Payment Changes Live" to push to checkout.`, 'ok');
+                                } catch (err) {
+                                  onToast(err instanceof Error ? err.message : 'Failed to process QR image', 'err');
+                                }
+                              }}
+                            />
+                          </label>
+                          {m.qrImageUrl && (
+                            <button
+                              type="button"
+                              className="btn-outline btn-sm"
+                              style={{ color: '#c62828' }}
+                              onClick={() => {
+                                const next = [...cfgDraft.paymentMethods];
+                                next[idx] = { ...m, qrImageUrl: '' };
+                                setCfgDraft({ ...cfgDraft, paymentMethods: next });
+                              }}
+                            >
+                              Clear QR
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -684,16 +859,49 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <div style={{ background: '#f4f8ff', border: '1px dashed #93c5fd', borderRadius: 8, padding: 12 }}>
                   <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>+ Add New Payment Method</div>
                   <div className="form-2col" style={{ marginBottom: 8 }}>
-                    <input className="inp" value={pmName} onChange={(e) => setPmName(e.target.value)} placeholder="e.g. Paytm Wallet / EMI / Crypto Pay" />
+                    <input className="inp" value={pmName} onChange={(e) => setPmName(e.target.value)} placeholder="e.g. PhonePe Direct / Paytm Wallet / Binance Pay / IMPS" />
                     <select className="sel" value={pmType} onChange={(e) => setPmType(e.target.value as PaymentMethodConfig['type'])}>
-                      <option value="custom">Custom Payment Method</option>
-                      <option value="upi">UPI</option>
-                      <option value="card">Card</option>
+                      <option value="custom">Custom Payment Method (QR + Ref)</option>
+                      <option value="upi">UPI Gateway</option>
+                      <option value="wallet">Wallet Pay</option>
+                      <option value="card">Card Gateway</option>
                       <option value="netbanking">Net Banking</option>
                       <option value="cod">Cash on Delivery</option>
                     </select>
-                    <input className="inp" value={pmBadge} onChange={(e) => setPmBadge(e.target.value)} placeholder="Badge e.g. 0% EMI / Instant" />
+                    <input className="inp" value={pmBadge} onChange={(e) => setPmBadge(e.target.value)} placeholder="Badge e.g. 0% Fee / Instant" />
                     <input className="inp" type="number" value={pmFee} onChange={(e) => setPmFee(e.target.value)} placeholder="Handling Fee (₹)" />
+                    <input className="inp" value={pmUpiVpa} onChange={(e) => setPmUpiVpa(e.target.value)} placeholder="Dedicated UPI VPA (optional)" />
+                    <input className="inp" value={pmAccountLabel} onChange={(e) => setPmAccountLabel(e.target.value)} placeholder="Account / Merchant Info (optional)" />
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+                    <label className="btn-outline btn-sm" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5, margin: 0 }}>
+                      <Upload size={13} /> {pmQrUrl ? 'Change QR Image' : 'Upload Custom QR (Optional)'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const dataUrl = await compressQrCodeImage(file);
+                            setPmQrUrl(dataUrl);
+                            onToast('Custom QR image ready for new payment method.', 'ok');
+                          } catch (err) {
+                            onToast(err instanceof Error ? err.message : 'Failed to process QR image', 'err');
+                          }
+                        }}
+                      />
+                    </label>
+                    {pmQrUrl && (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <img src={pmQrUrl} alt="New method QR preview" style={{ width: 34, height: 34, objectFit: 'contain', borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff' }} />
+                        <button type="button" className="btn-outline btn-sm" style={{ color: '#c62828' }} onClick={() => setPmQrUrl('')}>
+                          Remove QR
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <input className="inp" value={pmInstr} onChange={(e) => setPmInstr(e.target.value)} placeholder="Checkout instructions for customer..." />
@@ -713,8 +921,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               type: pmType,
                               enabled: true,
                               badge: pmBadge.trim() || 'Enabled',
-                              instructions: pmInstr.trim() || 'Complete payment securely to confirm your order.',
+                              instructions: pmInstr.trim() || 'Complete payment securely via gateway & upload proof screenshot.',
                               fee: Number(pmFee) || 0,
+                              ...(pmUpiVpa.trim() ? { upiVpa: pmUpiVpa.trim() } : {}),
+                              ...(pmAccountLabel.trim() ? { accountLabel: pmAccountLabel.trim() } : {}),
+                              ...(pmQrUrl ? { qrImageUrl: pmQrUrl } : {}),
                             },
                           ],
                         };
@@ -723,6 +934,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         setPmBadge('');
                         setPmFee('0');
                         setPmInstr('');
+                        setPmUpiVpa('');
+                        setPmAccountLabel('');
+                        setPmQrUrl('');
                         handleSaveConfig(nextCfg);
                       }}
                     >
@@ -735,17 +949,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               {/* Merchant UPI Handles & Net Banking Banks */}
               <div className="form-2col">
                 <div style={{ border: '1px solid #e6e8ec', borderRadius: 8, padding: 14 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 8 }}>Merchant UPI IDs ({cfgDraft.upiList.length})</div>
-                  <div style={{ display: 'grid', gap: 6, marginBottom: 10 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 8 }}>Merchant UPI IDs &amp; Custom QRs ({cfgDraft.upiList.length})</div>
+                  <div style={{ display: 'grid', gap: 8, marginBottom: 10 }}>
                     {cfgDraft.upiList.map((u, idx) => (
-                      <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between', padding: '6px 8px', border: '1px solid #f0f2f5', borderRadius: 6 }}>
-                        <div style={{ fontSize: 12.5 }}>
-                          <strong>{u.vpa}</strong> <span style={{ color: '#666' }}>({u.label})</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <div key={u.id} style={{ padding: '8px 10px', border: '1px solid #e2e8f0', borderRadius: 8, background: u.enabled ? '#fff' : '#f8f9fb' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 0.9fr auto auto', gap: 6, alignItems: 'center', marginBottom: 6 }}>
+                          <input
+                            className="adm-inp"
+                            value={u.vpa}
+                            onChange={(e) => {
+                              const next = [...cfgDraft.upiList];
+                              next[idx] = { ...u, vpa: e.target.value };
+                              setCfgDraft({ ...cfgDraft, upiList: next });
+                            }}
+                            placeholder="merchant@okaxis"
+                          />
+                          <input
+                            className="adm-inp"
+                            value={u.label}
+                            onChange={(e) => {
+                              const next = [...cfgDraft.upiList];
+                              next[idx] = { ...u, label: e.target.value };
+                              setCfgDraft({ ...cfgDraft, upiList: next });
+                            }}
+                            placeholder="Label (e.g. GPay)"
+                          />
                           <input
                             type="checkbox"
                             checked={u.enabled}
+                            title="Enable/Disable UPI"
                             onChange={(e) => {
                               const next = [...cfgDraft.upiList];
                               next[idx] = { ...u, enabled: e.target.checked };
@@ -756,33 +988,124 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             type="button"
                             className="btn-outline btn-sm"
                             style={{ color: '#c62828' }}
+                            title="Delete UPI"
                             onClick={() => setCfgDraft({ ...cfgDraft, upiList: cfgDraft.upiList.filter((x) => x.id !== u.id) })}
                           >
                             <Trash2 size={12} />
                           </button>
                         </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                            {u.qrImageUrl ? (
+                              <img src={u.qrImageUrl} alt={u.label} style={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 4, border: '1px solid #cbd5e1', background: '#fff' }} />
+                            ) : (
+                              <QrCode size={22} color="#2874f0" />
+                            )}
+                            <span style={{ fontSize: 11, fontWeight: 700, color: u.qrImageUrl ? '#15803d' : '#64748b' }}>
+                              {u.qrImageUrl ? 'Custom QR Saved' : 'Auto Live Scannable QR'}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                            <label className="btn-outline btn-sm" style={{ cursor: 'pointer', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                              <Upload size={11} /> {u.qrImageUrl ? 'Change QR' : 'Upload QR'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                style={{ display: 'none' }}
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (!file) return;
+                                  try {
+                                    const dataUrl = await compressQrCodeImage(file);
+                                    const next = [...cfgDraft.upiList];
+                                    next[idx] = { ...u, qrImageUrl: dataUrl };
+                                    setCfgDraft({ ...cfgDraft, upiList: next });
+                                    onToast(`Custom QR ready for ${u.vpa}. Click "Publish Payment Changes Live" to save.`, 'ok');
+                                  } catch (err) {
+                                    onToast(err instanceof Error ? err.message : 'QR upload failed', 'err');
+                                  }
+                                }}
+                              />
+                            </label>
+                            {u.qrImageUrl && (
+                              <button
+                                type="button"
+                                className="btn-outline btn-sm"
+                                style={{ color: '#c62828' }}
+                                onClick={() => {
+                                  const next = [...cfgDraft.upiList];
+                                  next[idx] = { ...u, qrImageUrl: '' };
+                                  setCfgDraft({ ...cfgDraft, upiList: next });
+                                }}
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     ))}
                   </div>
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 6 }}>
                     <input className="inp" value={newUpiVpa} onChange={(e) => setNewUpiVpa(e.target.value)} placeholder="store@okaxis" />
-                    <input className="inp" value={newUpiLabel} onChange={(e) => setNewUpiLabel(e.target.value)} placeholder="Label" />
+                    <input className="inp" value={newUpiLabel} onChange={(e) => setNewUpiLabel(e.target.value)} placeholder="Label (e.g. HDFC UPI)" />
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <label className="btn-outline btn-sm" style={{ cursor: 'pointer', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Upload size={12} /> {newUpiQr ? 'Change QR' : 'Attach Custom QR'}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          style={{ display: 'none' }}
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            try {
+                              const dataUrl = await compressQrCodeImage(file);
+                              setNewUpiQr(dataUrl);
+                            } catch (err) {
+                              onToast(err instanceof Error ? err.message : 'QR upload failed', 'err');
+                            }
+                          }}
+                        />
+                      </label>
+                      {newUpiQr && (
+                        <img src={newUpiQr} alt="New UPI QR" style={{ width: 28, height: 28, objectFit: 'contain', borderRadius: 4, border: '1px solid #cbd5e1' }} />
+                      )}
+                    </div>
                     <button
                       type="button"
                       className="btn-primary btn-sm"
                       onClick={() => {
-                        if (!newUpiVpa.includes('@')) return;
+                        if (!newUpiVpa.includes('@')) {
+                          onToast('Please enter a valid UPI ID containing @ (e.g. store@okaxis).', 'err');
+                          return;
+                        }
                         const nextCfg: StoreConfig = {
                           ...cfgDraft,
-                          upiList: [...cfgDraft.upiList, { id: 'upi-' + Date.now(), vpa: newUpiVpa.trim(), label: newUpiLabel.trim() || 'Merchant UPI', enabled: true }],
+                          upiList: [
+                            ...cfgDraft.upiList,
+                            {
+                              id: 'upi-' + Date.now(),
+                              vpa: newUpiVpa.trim(),
+                              label: newUpiLabel.trim() || 'Merchant UPI',
+                              enabled: true,
+                              ...(newUpiQr ? { qrImageUrl: newUpiQr } : {}),
+                            },
+                          ],
                         };
                         setCfgDraft(nextCfg);
                         setNewUpiVpa('');
                         setNewUpiLabel('');
+                        setNewUpiQr('');
                         handleSaveConfig(nextCfg);
                       }}
                     >
-                      Add
+                      + Add UPI &amp; Publish
                     </button>
                   </div>
                 </div>
@@ -792,7 +1115,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div style={{ display: 'grid', gap: 6, marginBottom: 10 }}>
                     {cfgDraft.bankList.map((b, idx) => (
                       <div key={b.id} style={{ display: 'flex', alignItems: 'center', gap: 6, justifyContent: 'space-between', padding: '6px 8px', border: '1px solid #f0f2f5', borderRadius: 6 }}>
-                        <span style={{ fontSize: 12.5, fontWeight: 600 }}>{b.name}</span>
+                        <input
+                          className="adm-inp"
+                          style={{ flex: 1 }}
+                          value={b.name}
+                          onChange={(e) => {
+                            const next = [...cfgDraft.bankList];
+                            next[idx] = { ...b, name: e.target.value };
+                            setCfgDraft({ ...cfgDraft, bankList: next });
+                          }}
+                        />
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <input
                             type="checkbox"
@@ -839,13 +1171,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {/* ================= ORDERS ================= */}
+          {/* ================= ORDERS & VERIFICATION ================= */}
           {tab === 'orders' && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-                <h2 style={{ margin: 0, fontSize: 20 }}>Orders &amp; Live Tracking Control ({orders.length})</h2>
-                <select className="sel" style={{ width: 200 }} value={ordStatusFilter} onChange={(e) => setOrdStatusFilter(e.target.value)}>
-                  <option value="ALL">All Statuses</option>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20 }}>Orders, Customer Details &amp; Payment Verification ({orders.length})</h2>
+                  {pendingOrdersCount > 0 && (
+                    <div style={{ fontSize: 12.5, color: '#b45309', fontWeight: 700, marginTop: 2 }}>
+                      ⏳ {pendingOrdersCount} order(s) waiting for payment screenshot verification &amp; Admin confirmation.
+                    </div>
+                  )}
+                </div>
+                <select className="sel" style={{ width: 220 }} value={ordStatusFilter} onChange={(e) => setOrdStatusFilter(e.target.value)}>
+                  <option value="ALL">All Statuses ({orders.length})</option>
+                  <option value="Pending Verification">Pending Verification ({pendingOrdersCount})</option>
                   <option value="Confirmed">Confirmed</option>
                   <option value="Packed">Packed</option>
                   <option value="Shipped">Shipped</option>
@@ -858,51 +1198,127 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <table className="adm-tbl">
                   <thead>
                     <tr>
-                      <th>Order ID</th>
-                      <th>Customer</th>
-                      <th>Items</th>
-                      <th>Payment</th>
-                      <th>Total</th>
-                      <th>Update Live Status</th>
+                      <th>Order &amp; Status</th>
+                      <th>Customer Contact &amp; Address</th>
+                      <th>Payment Details (UPI / Bank / Card / UTR)</th>
+                      <th>Proof Screenshot</th>
+                      <th>Items &amp; Total</th>
+                      <th>Admin Confirm / Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {orders
                       .filter((o) => ordStatusFilter === 'ALL' || o.status === ordStatusFilter)
-                      .map((o) => (
-                        <tr key={o.id}>
-                          <td><strong>#{o.id}</strong></td>
-                          <td>
-                            <div>{o.address.name}</div>
-                            <div style={{ fontSize: 11, color: '#666' }}>{o.address.city} - {o.address.pin}</div>
-                          </td>
-                          <td>{o.items.map((it) => `${it.qty}x ${it.snap.name}`).join(', ')}</td>
-                          <td>
-                            <div>{o.paymentMethod}</div>
-                            {o.paymentDetail && <div style={{ fontSize: 11, color: '#666' }}>{o.paymentDetail}</div>}
-                          </td>
-                          <td><strong>{formatINR(o.total)}</strong></td>
-                          <td>
-                            <select
-                              className="adm-inp"
-                              value={o.status}
-                              onChange={(e) => {
-                                const next = e.target.value as Order['status'];
-                                onUpdateOrderStatus(o, next, `Status updated to ${next} by Admin`).then(() =>
-                                  onToast(`Order #${o.id} updated to ${next}`, 'ok')
-                                );
-                              }}
-                            >
-                              <option value="Confirmed">Confirmed</option>
-                              <option value="Packed">Packed</option>
-                              <option value="Shipped">Shipped</option>
-                              <option value="Out for Delivery">Out for Delivery</option>
-                              <option value="Delivered">Delivered</option>
-                              <option value="Cancelled">Cancelled</option>
-                            </select>
-                          </td>
-                        </tr>
-                      ))}
+                      .map((o) => {
+                        const pm = o.paymentMeta;
+                        return (
+                          <tr key={o.id}>
+                            <td>
+                              <strong>#{o.id}</strong>
+                              <div style={{ marginTop: 4 }}>
+                                <span className={`st-pill ${o.status}`} data-status={o.status}>{o.status}</span>
+                              </div>
+                            </td>
+                            <td style={{ minWidth: 195 }}>
+                              <div style={{ fontWeight: 700 }}>{o.address.name}</div>
+                              <div style={{ fontSize: 12, fontWeight: 700, color: '#1d4ed8' }}>📱 {o.address.mobile}</div>
+                              {o.userEmail && <div style={{ fontSize: 11, color: '#475569' }}>✉️ {o.userEmail}</div>}
+                              <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                                {o.address.line}, {o.address.city}, {o.address.state} - <strong>{o.address.pin}</strong>
+                              </div>
+                            </td>
+                            <td style={{ minWidth: 210, fontSize: 11.5 }}>
+                              <div style={{ fontWeight: 700, color: '#172b4d' }}>{o.paymentMethod}</div>
+                              {pm?.utrNumber && <div>UTR / Ref: <strong>{pm.utrNumber}</strong></div>}
+                              {pm?.customerUpi && <div>User UPI: <strong>{pm.customerUpi}</strong></div>}
+                              {pm?.merchantUpi && <div style={{ color: '#64748b' }}>Paid To: {pm.merchantUpi}</div>}
+                              {pm?.bankName && <div>Bank: <strong>{pm.bankName}</strong></div>}
+                              {pm?.cardLast4 && (
+                                <div>Card: <strong>{pm.cardNetwork} •••• {pm.cardLast4}</strong> ({pm.cardHolder})</div>
+                              )}
+                              {pm && (
+                                <div style={{ marginTop: 3, color: '#15803d', fontWeight: 700 }}>
+                                  Paid Now: {formatINR(pm.paidNow)}
+                                  {pm.codBalanceDue > 0 && (
+                                    <span style={{ color: '#c2410c', display: 'block' }}>
+                                      COD Due: {formatINR(pm.codBalanceDue)}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {!pm && o.paymentDetail && <div style={{ color: '#555' }}>{o.paymentDetail}</div>}
+                            </td>
+                            <td>
+                              {o.paymentProofUrl ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectingOrder(o)}
+                                  style={{ background: 'none', border: '1px solid #cbd5e1', borderRadius: 6, padding: 3, cursor: 'pointer' }}
+                                  title="Click to inspect proof screenshot & full details"
+                                >
+                                  <img
+                                    src={o.paymentProofUrl}
+                                    alt={`Proof ${o.id}`}
+                                    style={{ width: 54, height: 54, objectFit: 'cover', borderRadius: 4, display: 'block' }}
+                                  />
+                                  <span style={{ fontSize: 10, color: '#2874f0', fontWeight: 700 }}>View Proof</span>
+                                </button>
+                              ) : (
+                                <span style={{ fontSize: 11, color: '#94a3b8' }}>No proof</span>
+                              )}
+                            </td>
+                            <td>
+                              <div style={{ fontSize: 12 }}>{o.items.map((it) => `${it.qty}x ${it.snap.name}`).join(', ')}</div>
+                              <strong style={{ fontSize: 13.5, display: 'inline-block', marginTop: 4 }}>{formatINR(o.total)}</strong>
+                            </td>
+                            <td>
+                              <div style={{ display: 'grid', gap: 6 }}>
+                                {o.status === 'Pending Verification' && (
+                                  <button
+                                    type="button"
+                                    className="btn-primary btn-sm"
+                                    style={{ background: '#16a34a', borderColor: '#16a34a', whiteSpace: 'nowrap' }}
+                                    onClick={() =>
+                                      onUpdateOrderStatus(
+                                        o,
+                                        'Confirmed',
+                                        `Payment proof verified & Order Confirmed by Admin (UTR: ${o.paymentMeta?.utrNumber || 'Verified'})`
+                                      ).then(() => onToast(`Order #${o.id} Confirmed!`, 'ok'))
+                                    }
+                                  >
+                                    ✓ Confirm Order
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="btn-outline btn-sm"
+                                  onClick={() => setInspectingOrder(o)}
+                                >
+                                  Full Details
+                                </button>
+                                <select
+                                  className="adm-inp"
+                                  value={o.status}
+                                  onChange={(e) => {
+                                    const next = e.target.value as Order['status'];
+                                    onUpdateOrderStatus(o, next, `Status updated to ${next} by Admin`).then(() =>
+                                      onToast(`Order #${o.id} updated to ${next}`, 'ok')
+                                    );
+                                  }}
+                                >
+                                  <option value="Pending Verification">Pending Verification</option>
+                                  <option value="Confirmed">Confirmed</option>
+                                  <option value="Packed">Packed</option>
+                                  <option value="Shipped">Shipped</option>
+                                  <option value="Out for Delivery">Out for Delivery</option>
+                                  <option value="Delivered">Delivered</option>
+                                  <option value="Cancelled">Cancelled</option>
+                                </select>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                   </tbody>
                 </table>
               </div>
@@ -977,6 +1393,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     [
                       ['banners', 'Hero Banners'],
                       ['wishlistBand', 'Wishlist Band'],
+                      ['preOrders', 'Pre-Order Launch Drops'],
                       ['viral', 'Viral Market Hits'],
                       ['deals', 'Steal Deals'],
                       ['trending', 'Trending Across India'],
@@ -987,7 +1404,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <label key={key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
                       <input
                         type="checkbox"
-                        checked={cfgDraft.homeSections[key]}
+                        checked={cfgDraft.homeSections[key] !== false}
                         onChange={(e) => {
                           const next: StoreConfig = {
                             ...cfgDraft,
@@ -1109,19 +1526,28 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           {/* ================= USERS & ADMINS ================= */}
           {tab === 'users' && (
             <div>
-              <h2 style={{ margin: '0 0 14px', fontSize: 20 }}>Users, Wallets &amp; Admin Privileges ({users.length})</h2>
+              <h2 style={{ margin: '0 0 14px', fontSize: 20 }}>Users, Contact Details, Wallets &amp; Admin Privileges ({users.length})</h2>
               <div className="tbl-wrap">
                 <table className="adm-tbl">
-                  <thead><tr><th>Name &amp; Email</th><th>Wallet (₹)</th><th>Status</th><th>Admin Role</th></tr></thead>
+                  <thead><tr><th>Name, Email &amp; Mobile</th><th>Saved Address / Pin</th><th>Wallet (₹)</th><th>Status</th><th>Admin Role</th></tr></thead>
                   <tbody>
                     {users.map((u) => {
                       const isEntryAdmin = u.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase() || adminList.some((a) => a.uid === u.uid);
+                      const latestOrd = orders.find((o) => o.userId === u.uid);
+                      const phoneDisplay = u.mobile || latestOrd?.address?.mobile || u.addresses?.[0]?.mobile || '—';
+                      const addrSummary = u.addresses?.[0]
+                        ? `${u.addresses[0].line}, ${u.addresses[0].city} - ${u.addresses[0].pin}`
+                        : latestOrd
+                        ? `${latestOrd.address.line}, ${latestOrd.address.city} - ${latestOrd.address.pin}`
+                        : u.defaultPin || '—';
                       return (
                         <tr key={u.uid}>
                           <td>
                             <strong>{u.name}</strong>
                             <div style={{ fontSize: 11.5, color: '#666' }}>{u.email}</div>
+                            <div style={{ fontSize: 12, fontWeight: 700, color: '#1d4ed8' }}>📱 {phoneDisplay}</div>
                           </td>
+                          <td style={{ fontSize: 11.5, color: '#475569', maxWidth: 220 }}>{addrSummary}</td>
                           <td>
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                               <strong>{formatINR(u.wallet)}</strong>
@@ -1303,7 +1729,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
                   {editingProduct.images.map((url, idx) => (
                     <div key={idx} style={{ border: '1px solid #d5d9e0', borderRadius: 6, padding: 6, background: '#fff', width: 92, textAlign: 'center', position: 'relative' }}>
-                      <img src={url} alt={`Photo ${idx + 1}`} style={{ width: 68, height: 68, objectFit: 'contain', margin: '0 auto 4px' }} />
+                      <img src={url} alt={`Photo ${idx + 1}`} referrerPolicy="no-referrer" style={{ width: 68, height: 68, objectFit: 'contain', margin: '0 auto 4px' }} />
                       <div style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
                         {idx > 0 && (
                           <button
@@ -1392,6 +1818,114 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Payment Proof & Full Customer Verification Modal */}
+      {inspectingOrder && (
+        <div className="modal-overlay" onClick={() => setInspectingOrder(null)}>
+          <div className="modal-box" style={{ maxWidth: 820 }} onClick={(e) => e.stopPropagation()}>
+            <button className="modal-x" onClick={() => setInspectingOrder(null)}>
+              <X size={15} style={{ margin: '0 auto' }} />
+            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+              <h2 style={{ margin: 0, fontSize: 19 }}>Order #{inspectingOrder.id} — Payment &amp; User Details</h2>
+              <span className={`st-pill ${inspectingOrder.status}`} data-status={inspectingOrder.status}>
+                {inspectingOrder.status}
+              </span>
+            </div>
+
+            <div className="form-2col" style={{ gap: 18, alignItems: 'start' }}>
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: 12, textAlign: 'center' }}>
+                <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>Uploaded Payment Proof Screenshot</div>
+                {inspectingOrder.paymentProofUrl ? (
+                  <img
+                    src={inspectingOrder.paymentProofUrl}
+                    alt={`Payment proof for ${inspectingOrder.id}`}
+                    style={{ maxWidth: '100%', maxHeight: 380, objectFit: 'contain', borderRadius: 6, margin: '0 auto', border: '1px solid #cbd5e1', background: '#fff' }}
+                  />
+                ) : (
+                  <div style={{ padding: 40, color: '#94a3b8' }}>No payment screenshot uploaded.</div>
+                )}
+                {inspectingOrder.paymentMeta?.utrNumber && (
+                  <div style={{ marginTop: 10, padding: '6px 10px', background: '#eef4ff', borderRadius: 6, fontSize: 13 }}>
+                    UTR / Txn Reference: <strong>{inspectingOrder.paymentMeta.utrNumber}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gap: 12 }}>
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#2874f0', marginBottom: 6 }}>Customer Contact &amp; Delivery Address</div>
+                  <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+                    <div><strong>Name:</strong> {inspectingOrder.address.name}</div>
+                    <div><strong>Mobile:</strong> <span style={{ color: '#1d4ed8', fontWeight: 700 }}>{inspectingOrder.address.mobile}</span></div>
+                    <div><strong>Email:</strong> {inspectingOrder.userEmail || 'N/A'}</div>
+                    <div><strong>Address:</strong> {inspectingOrder.address.line}, {inspectingOrder.address.city}, {inspectingOrder.address.state} — {inspectingOrder.address.pin}</div>
+                  </div>
+                </div>
+
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: 8, padding: 12 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13, color: '#2874f0', marginBottom: 6 }}>Payment Verification Details</div>
+                  <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+                    <div><strong>Method:</strong> {inspectingOrder.paymentMethod}</div>
+                    {inspectingOrder.paymentMeta?.customerUpi && <div><strong>Customer UPI ID:</strong> {inspectingOrder.paymentMeta.customerUpi}</div>}
+                    {inspectingOrder.paymentMeta?.merchantUpi && <div><strong>Merchant UPI Paid To:</strong> {inspectingOrder.paymentMeta.merchantUpi}</div>}
+                    {inspectingOrder.paymentMeta?.bankName && <div><strong>Bank:</strong> {inspectingOrder.paymentMeta.bankName}</div>}
+                    {inspectingOrder.paymentMeta?.cardLast4 && (
+                      <div>
+                        <strong>Card (Masked):</strong> {inspectingOrder.paymentMeta.cardNetwork} •••• {inspectingOrder.paymentMeta.cardLast4} ({inspectingOrder.paymentMeta.cardHolder})
+                      </div>
+                    )}
+                    <div><strong>Paid Now:</strong> <span style={{ color: '#15803d', fontWeight: 700 }}>{formatINR(inspectingOrder.paymentMeta?.paidNow ?? inspectingOrder.total)}</span></div>
+                    {inspectingOrder.paymentMeta && inspectingOrder.paymentMeta.codBalanceDue > 0 && (
+                      <div><strong>Balance Payable at COD:</strong> <span style={{ color: '#c2410c', fontWeight: 700 }}>{formatINR(inspectingOrder.paymentMeta.codBalanceDue)}</span></div>
+                    )}
+                    <div><strong>Total Order Value:</strong> <strong>{formatINR(inspectingOrder.total)}</strong></div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  {inspectingOrder.status === 'Pending Verification' && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ background: '#16a34a', borderColor: '#16a34a', flex: 1 }}
+                      onClick={() => {
+                        onUpdateOrderStatus(
+                          inspectingOrder,
+                          'Confirmed',
+                          `Payment proof verified & Order Confirmed by Admin (UTR: ${inspectingOrder.paymentMeta?.utrNumber || 'Verified'})`
+                        ).then(() => {
+                          onToast(`Order #${inspectingOrder.id} Confirmed!`, 'ok');
+                          setInspectingOrder(null);
+                        });
+                      }}
+                    >
+                      ✅ Approve Proof &amp; Confirm Order
+                    </button>
+                  )}
+                  {inspectingOrder.status !== 'Cancelled' && inspectingOrder.status !== 'Delivered' && (
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      onClick={() => {
+                        onUpdateOrderStatus(
+                          inspectingOrder,
+                          'Cancelled',
+                          'Payment proof rejected / Order cancelled by Admin'
+                        ).then(() => {
+                          onToast(`Order #${inspectingOrder.id} Cancelled`, 'ok');
+                          setInspectingOrder(null);
+                        });
+                      }}
+                    >
+                      ❌ Reject / Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}

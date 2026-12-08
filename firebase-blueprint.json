@@ -149,9 +149,11 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" },
         "expectedDate": { "type": "string", "maxLength": 60 },
-        "status": { "type": "string", "enum": ["Confirmed", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"] },
+        "status": { "type": "string", "enum": ["Pending Verification", "Confirmed", "Packed", "Shipped", "Out for Delivery", "Delivered", "Cancelled"] },
         "paymentMethod": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "paymentDetail": { "type": "string", "maxLength": 120 },
+        "paymentDetail": { "type": "string", "maxLength": 240 },
+        "paymentProofUrl": { "type": "string", "maxLength": 250000 },
+        "paymentMeta": { "type": "object" },
         "couponCode": { "type": "string", "maxLength": 32 },
         "discount": { "type": "number" },
         "deliveryFee": { "type": "number" },
@@ -163,7 +165,7 @@
         "timeline": { "type": "array" },
         "items": { "type": "array" }
       },
-      "required": ["id", "userId", "createdAt", "updatedAt", "expectedDate", "status", "paymentMethod", "discount", "deliveryFee", "gatewayFee", "codFee", "walletUsed", "total", "address", "timeline", "items"]
+      "required": ["id", "userId", "createdAt", "updatedAt", "expectedDate", "status", "paymentMethod", "paymentProofUrl", "discount", "deliveryFee", "gatewayFee", "codFee", "walletUsed", "total", "address", "timeline", "items"]
     },
     "AdminRecord": {
       "title": "AdminRecord",

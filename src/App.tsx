@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import {
@@ -50,6 +50,7 @@ import {
   submitReviewToFirestore,
   subscribePublicCatalog,
   subscribeUserPrivateData,
+  syncPreOrderCatalogToFirestore,
   updateOrderStatusInFirestore,
   updateUserProfileFields,
 } from './services/firestoreService';
@@ -97,6 +98,7 @@ function loadJsonLS<T>(key: string, fallback: T): T {
 
 export default function App() {
   const seedProducts = useMemo(() => buildSeedProducts(), []);
+  const preOrderSyncedRef = useRef(false);
 
   // Cloud Public Data
   const [cloudProducts, setCloudProducts] = useState<Product[]>([]);
@@ -243,33 +245,97 @@ export default function App() {
   }, [authReady, firebaseUser, isAdmin]);
 
   // Effective Live Catalog (uses Firestore live docs once seeded, or falls back smoothly before first seed)
-  const storeConfig: StoreConfig = useMemo(
-    () => (cloudConfig ? { ...DEFAULT_STORE_CONFIG, ...cloudConfig } : DEFAULT_STORE_CONFIG),
-    [cloudConfig]
-  );
+  const storeConfig: StoreConfig = useMemo(() => {
+    if (!cloudConfig) return DEFAULT_STORE_CONFIG;
+    const codCharge = Math.max(349, cloudConfig.codCharge || 349);
+    const paymentMethods = (cloudConfig.paymentMethods || DEFAULT_STORE_CONFIG.paymentMethods).map((m) =>
+      m.type === 'cod'
+        ? {
+            ...m,
+            fee: Math.max(349, m.fee || 349, codCharge),
+            badge: m.badge === 'Pay at Doorstep' ? '₹349 Advance Delivery Charge' : m.badge,
+          }
+        : m
+    );
+    const tagline =
+      !cloudConfig.tagline || cloudConfig.tagline === 'Explore Plus ✦'
+        ? DEFAULT_STORE_CONFIG.tagline
+        : cloudConfig.tagline;
+    const siteTitle =
+      !cloudConfig.siteTitle || cloudConfig.siteTitle.startsWith('Flipkart — Online Shopping')
+        ? DEFAULT_STORE_CONFIG.siteTitle
+        : cloudConfig.siteTitle;
+    return { ...DEFAULT_STORE_CONFIG, ...cloudConfig, tagline, siteTitle, codCharge, paymentMethods };
+  }, [cloudConfig]);
 
   useEffect(() => {
     if (storeConfig.siteTitle) document.title = storeConfig.siteTitle;
   }, [storeConfig.siteTitle]);
 
   const isSeeded = Boolean(cloudConfig?.seeded);
+  const hasLatestCatalogInCloud = useMemo(() => {
+    const po1 = cloudProducts.find((p) => p.id === 'po1');
+    const po85 = cloudProducts.find((p) => p.id === 'po85');
+    const p166 = cloudProducts.find((p) => p.id === 'p166');
+    return Boolean(
+      po1 &&
+        Array.isArray(po1.images) &&
+        po1.images.length === 1 &&
+        po1.images[0] === '/src/assets/images/preorder_3d_smartwatch_1796686801396.jpg' &&
+        po85 &&
+        Array.isArray(po85.images) &&
+        po85.images.length === 1 &&
+        po85.images[0] === '/src/assets/images/game_forza_horizon5_box_1796691595351.jpg' &&
+        p166 &&
+        Array.isArray(p166.images) &&
+        p166.images.length === 4
+    );
+  }, [cloudProducts]);
+
+  // Auto-sync clean, strictly name-matched product catalog once when Admin opens an older seeded Firestore
+  useEffect(() => {
+    if (!authReady || !isAdmin || !isSeeded || preOrderSyncedRef.current) return;
+    if (cloudProducts.length === 0) return;
+    if (hasLatestCatalogInCloud) {
+      preOrderSyncedRef.current = true;
+      return;
+    }
+    preOrderSyncedRef.current = true;
+    seedCatalogToFirestore(true).catch(() => {});
+  }, [authReady, isAdmin, isSeeded, cloudProducts.length, hasLatestCatalogInCloud]);
 
   const products: Product[] = useMemo(() => {
     if (isSeeded || cloudProducts.length > 0) {
-      if (isSeeded) return cloudProducts;
-      const cloudMap = new Map(cloudProducts.map((p) => [p.id, p]));
-      return seedProducts.map((sp) => cloudMap.get(sp.id) || sp);
+      if (isSeeded && hasLatestCatalogInCloud) {
+        return cloudProducts;
+      }
+      // Show latest 251-item catalog seamlessly alongside any custom cloud products until Admin sync finishes
+      const seedIds = new Set(seedProducts.map((sp) => sp.id));
+      const customCloud = cloudProducts.filter((cp) => !seedIds.has(cp.id));
+      return [...seedProducts, ...customCloud];
     }
     return seedProducts;
-  }, [isSeeded, cloudProducts, seedProducts]);
+  }, [isSeeded, hasLatestCatalogInCloud, cloudProducts, seedProducts]);
 
   const categories: Category[] = useMemo(() => {
-    if (isSeeded || cloudCategories.length > 0) return cloudCategories;
+    if (isSeeded || cloudCategories.length > 0) {
+      const merged = [...cloudCategories];
+      for (const defCat of SEED_CATEGORIES) {
+        if (!merged.some((c) => c.id === defCat.id)) {
+          merged.push(defCat);
+        }
+      }
+      return merged.sort((a, b) => a.order - b.order);
+    }
     return SEED_CATEGORIES;
   }, [isSeeded, cloudCategories]);
 
   const banners: Banner[] = useMemo(() => {
-    if (isSeeded || cloudBanners.length > 0) return cloudBanners;
+    if (isSeeded || cloudBanners.length > 0) {
+      const hasGameBanner = cloudBanners.some((b) => b.id === 'b0');
+      const gameBanner = SEED_BANNERS.find((b) => b.id === 'b0');
+      return !hasGameBanner && gameBanner ? [gameBanner, ...cloudBanners] : cloudBanners;
+    }
     return SEED_BANNERS;
   }, [isSeeded, cloudBanners]);
 
@@ -395,6 +461,8 @@ export default function App() {
     address: Order['address'];
     paymentMethod: string;
     paymentDetail: string;
+    paymentProofUrl: string;
+    paymentMeta: Order['paymentMeta'];
     couponCode: string;
     useWallet: boolean;
     methodFee: number;
@@ -429,9 +497,11 @@ export default function App() {
         userId: firebaseUser.uid,
         userEmail: firebaseUser.email || '',
         expectedDate,
-        status: 'Confirmed',
+        status: 'Pending Verification',
         paymentMethod: payload.paymentMethod,
         paymentDetail: payload.paymentDetail,
+        paymentProofUrl: payload.paymentProofUrl,
+        paymentMeta: payload.paymentMeta,
         couponCode: payload.couponCode,
         discount: summary.couponDiscount,
         deliveryFee: summary.deliveryFee,
@@ -442,9 +512,9 @@ export default function App() {
         address: payload.address,
         timeline: [
           {
-            status: 'Confirmed',
+            status: 'Pending Verification',
             ts: new Date().toISOString(),
-            note: `Order placed via ${payload.paymentMethod} for ${payload.address.city} (${payload.address.pin})`,
+            note: `Payment proof uploaded via ${payload.paymentMethod} (UTR: ${payload.paymentMeta?.utrNumber || 'N/A'}). Awaiting Admin verification.`,
           },
         ],
         items: activeItems.map(({ product, qty }) => ({
@@ -468,7 +538,7 @@ export default function App() {
     setAppliedCoupon('');
     setGuestCart({});
     localStorage.setItem('fk_cart_v2', '{}');
-    showToast(`Order #${orderId} confirmed!`, 'ok');
+    showToast(`Order #${orderId} submitted for Admin verification!`, 'ok');
     return orderId;
   };
 
@@ -509,6 +579,7 @@ export default function App() {
           adminList={adminList}
           onOpenAuth={() => setAuthModalOpen(true)}
           onSeedCatalog={seedCatalogToFirestore}
+          onSyncPreOrders={syncPreOrderCatalogToFirestore}
           onSaveProduct={saveProductToCloud}
           onDeleteProduct={deleteProductFromCloud}
           onSaveStoreConfig={saveStoreConfigToCloud}

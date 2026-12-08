@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { Coupon, Product, SavedLocation, StoreConfig } from '../types';
 
 export function formatINR(amount: number): string {
@@ -70,6 +71,64 @@ export function computeCartSummary(
     walletUsed,
     finalTotal,
   };
+}
+
+export async function generateQrDataUrl(payload: string): Promise<string> {
+  return QRCode.toDataURL(payload, {
+    width: 240,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: {
+      dark: '#172b4d',
+      light: '#ffffff',
+    },
+  });
+}
+
+export async function compressQrCodeImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please upload a valid QR image (PNG, JPG, or WebP).');
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Could not read the QR image file.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Invalid QR image file.'));
+    el.src = dataUrl;
+  });
+
+  const maxSide = 440;
+  let w = img.naturalWidth || 400;
+  let h = img.naturalHeight || 400;
+  if (w > maxSide || h > maxSide) {
+    const ratio = Math.min(maxSide / w, maxSide / h);
+    w = Math.max(1, Math.round(w * ratio));
+    h = Math.max(1, Math.round(h * ratio));
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Image processing unavailable.');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+
+  let out = canvas.toDataURL('image/jpeg', 0.82);
+  if (out.length > 85000) {
+    out = canvas.toDataURL('image/jpeg', 0.6);
+  }
+  if (out.length > 105000) {
+    throw new Error('QR image is too large. Please upload a smaller square QR screenshot.');
+  }
+  return out;
 }
 
 export function generateDeterministicQrMatrix(payload: string, size = 21): boolean[][] {

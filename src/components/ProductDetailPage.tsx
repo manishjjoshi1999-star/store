@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Heart,
   MapPin,
+  Play,
   Share2,
   ShieldCheck,
   ShoppingCart,
@@ -24,6 +25,7 @@ import {
 } from '../utils/format';
 import { lookupPincode } from '../services/locationService';
 import { ProductCard } from './ProductCard';
+import { ProductVideoReel } from './ProductVideoReel';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -65,7 +67,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onSubmitReview,
   onOpenAuth,
 }) => {
-  const images = getProductImages(product);
+  const rawImages = getProductImages(product);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [qty, setQty] = useState(1);
@@ -77,9 +79,66 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [revText, setRevText] = useState('');
   const [submittingRev, setSubmittingRev] = useState(false);
   const [revStatusMsg, setRevStatusMsg] = useState('');
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
+  const [mediaMode, setMediaMode] = useState<'photo' | 'video'>('photo');
+  const [zoom2x, setZoom2x] = useState(false);
 
+  useEffect(() => {
+    setSelectedIdx(0);
+    setMediaMode('photo');
+    setZoom2x(false);
+    setTilt({ rx: 0, ry: 0 });
+    setQty(1);
+  }, [product.id]);
+
+  const isPreOrder = product.cat === 'preorder';
+  const isGamingPreOrder =
+    isPreOrder &&
+    (product.price === 1899 || (product.highlights?.[0] || '').includes('Trending Games'));
   const off = discountPct(product.price, product.mrp);
-  const activeImg = images[selectedIdx] || images[0];
+  const savingsAmt = Math.max(0, product.mrp - product.price);
+
+  const studioSlides = [
+    { url: rawImages[0], label: 'Studio Front', stageClass: '', transform: 'scale(1)' },
+    {
+      url: rawImages[1 % rawImages.length],
+      label: '3/4 3D Angle',
+      stageClass: 'mode-angle3d',
+      transform: 'perspective(900px) rotateY(-11deg) rotateX(4deg) scale(1.04)',
+    },
+    {
+      url: rawImages[2 % rawImages.length],
+      label: 'HD Close-Up',
+      stageClass: 'mode-closeup',
+      transform: 'scale(1.24)',
+    },
+    {
+      url: rawImages[3 % rawImages.length],
+      label: 'Side Profile',
+      stageClass: 'mode-profile',
+      transform: 'perspective(900px) rotateY(10deg) rotateX(-2deg) scale(1.03)',
+    },
+    {
+      url: rawImages[4 % rawImages.length],
+      label: 'Box & Seal',
+      stageClass: 'mode-assured',
+      transform: 'scale(0.98)',
+    },
+    {
+      url: rawImages[5 % rawImages.length],
+      label: 'Warm Studio',
+      stageClass: 'mode-warm',
+      transform: 'scale(1.05)',
+    },
+    {
+      url: rawImages[6 % rawImages.length],
+      label: 'Mega Offer',
+      stageClass: 'mode-offer',
+      transform: 'scale(1.03)',
+    },
+  ];
+  const activeSlide = studioSlides[selectedIdx] || studioSlides[0];
+  const activeImg = activeSlide.url;
   const etaDays = Math.max(1, (product.deliveryDays || 2) + (location.etaDays > 2 ? 1 : 0));
   const prodReviews = reviews.filter((r) => r.pid === product.id);
   const related = allProducts
@@ -137,48 +196,159 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
       {/* 3-Column PDP */}
       <div className="pdp-3col">
-        {/* Col 1: Sticky Multi-Image Gallery */}
+        {/* Col 1: Sticky Multi-Image Gallery with Interactive 3D Stage & Video Reel */}
         <div className="pdp-gal">
-          <div className="pdp-stage" onClick={() => setLightboxOpen(true)}>
-            <img
-              src={activeImg}
-              alt={`${product.name} view ${selectedIdx + 1}`}
-              onError={(e) => {
-                const t = e.currentTarget;
-                if (!t.dataset.fb) {
-                  t.dataset.fb = '1';
-                  t.src = '/img/prod_ps5.jpg';
-                }
-              }}
-            />
-            <span
-              style={{
-                position: 'absolute',
-                bottom: 10,
-                right: 10,
-                background: 'rgba(23,43,77,0.75)',
-                color: '#fff',
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '3px 8px',
-                borderRadius: 999,
-              }}
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <button
+              type="button"
+              className={`sort-btn ${mediaMode === 'photo' ? 'active' : ''}`}
+              onClick={() => setMediaMode('photo')}
+              style={{ flex: 1, border: '1px solid #d5d9e0' }}
             >
-              {selectedIdx + 1} / {images.length} · Click to Zoom
-            </span>
+              3D Studio Photos ({studioSlides.length})
+            </button>
+            <button
+              type="button"
+              className={`sort-btn ${mediaMode === 'video' ? 'active' : ''}`}
+              onClick={() => setMediaMode('video')}
+              style={{ flex: 1, border: '1px solid #d5d9e0', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
+            >
+              <Play size={13} fill={mediaMode === 'video' ? '#2874f0' : 'none'} /> Product Video Reel
+            </button>
+          </div>
+
+          <div
+            className={`pdp-stage ${mediaMode === 'photo' ? activeSlide.stageClass : ''}`}
+            style={mediaMode === 'video' ? { padding: 0, cursor: 'default' } : undefined}
+            onClick={() => {
+              if (mediaMode === 'photo') {
+                setZoom2x(false);
+                setLightboxOpen(true);
+              }
+            }}
+            onMouseMove={(e) => {
+              if (mediaMode !== 'photo') return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = (e.clientX - rect.left) / rect.width - 0.5;
+              const y = (e.clientY - rect.top) / rect.height - 0.5;
+              setTilt({ rx: Number((-y * 14).toFixed(2)), ry: Number((x * 16).toFixed(2)) });
+            }}
+            onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
+          >
+            {mediaMode === 'video' ? (
+              <ProductVideoReel product={product} images={rawImages} />
+            ) : (
+              <>
+                {isPreOrder && (
+                  <span className="p-preorder-badge" style={{ top: 12, left: 12 }}>
+                    {isGamingPreOrder ? 'GAMING PRE-ORDER · ₹1,899' : 'PRE-ORDER LAUNCH'}
+                  </span>
+                )}
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: 12,
+                    right: 12,
+                    background: 'rgba(255,255,255,0.94)',
+                    border: '1px solid #d5dff2',
+                    color: '#2874f0',
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    padding: '3px 9px',
+                    borderRadius: 999,
+                    zIndex: 3,
+                  }}
+                >
+                  {activeSlide.label} · HD Studio
+                </span>
+                {activeSlide.stageClass === 'mode-assured' && (
+                  <span className="pdp-assured-pill">
+                    <ShieldCheck size={13} /> FLIPKART ASSURED · SEALED BOX
+                  </span>
+                )}
+                {activeSlide.stageClass === 'mode-offer' && off > 0 && (
+                  <span
+                    className="pdp-assured-pill"
+                    style={{ background: '#ffe500', borderColor: '#facc15', color: '#172b4d' }}
+                  >
+                    SAVE {off}% TODAY · {formatINR(product.price)}
+                  </span>
+                )}
+                <img
+                  src={activeImg}
+                  alt={`${product.name} ${activeSlide.label}`}
+                  referrerPolicy="no-referrer"
+                  style={{
+                    transform:
+                      tilt.rx === 0 && tilt.ry === 0
+                        ? activeSlide.transform
+                        : `perspective(950px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) scale(1.06)`,
+                    transition: tilt.rx === 0 && tilt.ry === 0 ? 'transform 0.35s ease' : 'transform 0.08s ease-out',
+                    filter: 'contrast(1.04) saturate(1.06) drop-shadow(0 14px 22px rgba(15, 23, 42, 0.18))',
+                  }}
+                  onError={(e) => {
+                    const t = e.currentTarget;
+                    if (!t.dataset.fbPrimary && activeImg !== rawImages[0]) {
+                      t.dataset.fbPrimary = '1';
+                      t.src = rawImages[0];
+                      return;
+                    }
+                    if (!t.dataset.fb) {
+                      t.dataset.fb = '1';
+                      t.src = '/img/prod_ps5.jpg';
+                    }
+                  }}
+                />
+                <span
+                  style={{
+                    position: 'absolute',
+                    bottom: 10,
+                    right: 10,
+                    background: 'rgba(23,43,77,0.8)',
+                    color: '#fff',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                  }}
+                >
+                  {selectedIdx + 1} / {studioSlides.length} Full-Size · Click to Zoom
+                </span>
+              </>
+            )}
           </div>
 
           <div className="pdp-thumbs">
-            {images.map((url, idx) => (
+            {studioSlides.map((slide, idx) => (
               <button
                 key={idx}
                 type="button"
-                className={`pdp-thumb ${idx === selectedIdx ? 'active' : ''}`}
-                onClick={() => setSelectedIdx(idx)}
+                className={`pdp-thumb ${mediaMode === 'photo' && idx === selectedIdx ? 'active' : ''}`}
+                onClick={() => {
+                  setMediaMode('photo');
+                  setSelectedIdx(idx);
+                }}
+                title={slide.label}
               >
-                <img src={url} alt={`Thumbnail ${idx + 1}`} />
+                <img
+                  src={slide.url}
+                  alt={`${product.name} ${slide.label}`}
+                  referrerPolicy="no-referrer"
+                  style={{ transform: idx === 2 ? 'scale(1.18)' : idx === 1 ? 'rotate(-5deg)' : undefined }}
+                />
+                <span className="pdp-thumb-lbl">{slide.label}</span>
               </button>
             ))}
+            <button
+              type="button"
+              className={`pdp-thumb ${mediaMode === 'video' ? 'active' : ''}`}
+              onClick={() => setMediaMode('video')}
+              style={{ background: '#0f172a', color: '#fff', flexDirection: 'column', gap: 2, fontSize: 10, fontWeight: 700 }}
+              title="Watch Product Video"
+            >
+              <Play size={16} fill="#38bdf8" color="#38bdf8" />
+              <span>Video Reel</span>
+            </button>
           </div>
 
           <div className="pdp-btns">
@@ -197,10 +367,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               className="btn-cta"
               disabled={product.stock <= 0}
               onClick={() => onBuyNow(product.id, qty)}
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '12px 14px' }}
+              style={{
+                background: isPreOrder ? 'linear-gradient(90deg, #6d28d9, #2874f0)' : undefined,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                padding: '12px 14px',
+              }}
             >
               <Zap size={16} />
-              BUY NOW
+              {isPreOrder ? 'PRE-ORDER · PAY FULL' : 'BUY NOW'}
             </button>
           </div>
         </div>
@@ -242,6 +419,28 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             )}
             {off > 0 && <span style={{ fontSize: 16, fontWeight: 700, color: '#388e3c' }}>{off}% off</span>}
           </div>
+
+          {isPreOrder ? (
+            <div style={{ background: 'linear-gradient(90deg, #f3e8ff, #eef4ff)', border: '1px solid #c084fc', borderRadius: 8, padding: '10px 14px', marginBottom: 12, fontSize: 13, color: '#4c1d95', fontWeight: 600 }}>
+              {isGamingPreOrder ? (
+                <>
+                  🎮 <strong>Trending Game Pre-Order @ ₹1,899:</strong> You save{' '}
+                  <strong>{formatINR(savingsAmt)} ({off}% OFF)</strong>! Full prepaid launch reservation (PS5 / Xbox / PC edition + Bonus DLC) — COD disabled.
+                </>
+              ) : (
+                <>
+                  🚀 <strong>Pre-Order Super-Saver Deal:</strong> You save{' '}
+                  <strong>{formatINR(savingsAmt)} ({off}% OFF)</strong>! Full online payment required at checkout to lock this launch price (COD unavailable).
+                </>
+              )}
+            </div>
+          ) : (
+            savingsAmt > 0 && (
+              <div style={{ background: '#e8f5e9', border: '1px solid #a5d6a7', borderRadius: 8, padding: '8px 14px', marginBottom: 12, fontSize: 13, color: '#1b5e20', fontWeight: 700 }}>
+                🎉 Mega Offer Active: Save {formatINR(savingsAmt)} ({off}% OFF MRP) today!
+              </div>
+            )
+          )}
 
           {/* Available Offers */}
           <div className="offer-card">
@@ -428,9 +627,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               className="btn-cta"
               disabled={product.stock <= 0}
               onClick={() => onBuyNow(product.id, qty)}
-              style={{ padding: 11 }}
+              style={{
+                padding: 11,
+                background: isPreOrder ? 'linear-gradient(90deg, #6d28d9, #2874f0)' : undefined,
+              }}
             >
-              Buy Now · {formatINR(product.price * qty)}
+              {isPreOrder ? 'Pay Full & Pre-Order' : 'Buy Now'} · {formatINR(product.price * qty)}
             </button>
             <button type="button" className="btn-outline" onClick={() => onShare(product.id)}>
               Share Direct Buy Link
@@ -464,44 +666,67 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         </section>
       )}
 
-      {/* Lightbox Modal for Multi-Image Zoom */}
+      {/* Full-Size High-Res Lightbox Modal for Multi-Image Zoom */}
       {lightboxOpen && (
         <div className="modal-overlay" onClick={() => setLightboxOpen(false)}>
-          <div className="modal-box" style={{ maxWidth: 780, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-box" style={{ maxWidth: 960, width: '96vw', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
             <button className="modal-x" onClick={() => setLightboxOpen(false)}>
               <X size={15} style={{ margin: '0 auto' }} />
             </button>
-            <div style={{ fontWeight: 700, marginBottom: 12, paddingRight: 30 }}>{product.name}</div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10, paddingRight: 32 }}>
+              <strong style={{ fontSize: 15 }}>{product.name}</strong>
+              <span style={{ fontSize: 11.5, background: '#eef4ff', color: '#2874f0', padding: '2px 8px', borderRadius: 999, fontWeight: 700 }}>
+                {activeSlide.label} ({selectedIdx + 1}/{studioSlides.length})
+              </span>
+              <button
+                type="button"
+                className="btn-outline btn-sm"
+                onClick={() => setZoom2x((z) => !z)}
+              >
+                {zoom2x ? 'Reset 1x View' : '🔍 Zoom 1.75x Full Size'}
+              </button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, overflow: 'auto', maxHeight: '68vh', background: '#fafbfd', borderRadius: 8, padding: 12, border: '1px solid #e6e8ec' }}>
               <button
                 type="button"
                 className="btn-outline"
-                onClick={() => setSelectedIdx((i) => (i - 1 + images.length) % images.length)}
+                onClick={() => setSelectedIdx((i) => (i - 1 + studioSlides.length) % studioSlides.length)}
               >
                 <ChevronLeft size={18} />
               </button>
               <img
                 src={activeImg}
                 alt={product.name}
-                style={{ maxHeight: 460, maxWidth: '80%', objectFit: 'contain', margin: '0 auto', background: '#fff' }}
+                onClick={() => setZoom2x((z) => !z)}
+                referrerPolicy="no-referrer"
+                style={{
+                  maxHeight: zoom2x ? 'none' : '62vh',
+                  maxWidth: zoom2x ? 'none' : '82%',
+                  width: zoom2x ? '145%' : 'auto',
+                  objectFit: 'contain',
+                  margin: '0 auto',
+                  cursor: zoom2x ? 'zoom-out' : 'zoom-in',
+                  transition: 'transform 0.2s ease',
+                }}
               />
               <button
                 type="button"
                 className="btn-outline"
-                onClick={() => setSelectedIdx((i) => (i + 1) % images.length)}
+                onClick={() => setSelectedIdx((i) => (i + 1) % studioSlides.length)}
               >
                 <ChevronRight size={18} />
               </button>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-              {images.map((u, idx) => (
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+              {studioSlides.map((slide, idx) => (
                 <button
                   key={idx}
                   type="button"
                   className={`pdp-thumb ${idx === selectedIdx ? 'active' : ''}`}
                   onClick={() => setSelectedIdx(idx)}
                 >
-                  <img src={u} alt={`View ${idx + 1}`} />
+                  <img src={slide.url} alt={`${product.name} ${slide.label}`} referrerPolicy="no-referrer" />
+                  <span className="pdp-thumb-lbl">{slide.label}</span>
                 </button>
               ))}
             </div>

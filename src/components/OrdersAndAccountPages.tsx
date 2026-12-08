@@ -16,32 +16,61 @@ export const OrderSuccessPage: React.FC<{ order: Order | undefined }> = ({ order
     return (
       <div className="page-wrap">
         <div className="empty-state">
-          <div className="empty-ico">🎉</div>
-          <h2>Order Placed!</h2>
-          <p style={{ color: '#666' }}>Your order has been synced to the cloud.</p>
+          <div className="empty-ico">⏳</div>
+          <h2>Order Submitted!</h2>
+          <p style={{ color: '#666' }}>Your payment proof has been uploaded and synced for Admin verification.</p>
           <a href="#/orders" className="btn-primary">View My Orders</a>
         </div>
       </div>
     );
   }
+  const isPending = order.status === 'Pending Verification';
   return (
     <div className="page-wrap">
-      <div className="box-card" style={{ maxWidth: 720, margin: '12px auto', textAlign: 'center', padding: 28 }}>
-        <CheckCircle2 size={54} color="#388e3c" style={{ margin: '0 auto 10px' }} />
-        <h1 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800 }}>Order Confirmed!</h1>
+      <div className="box-card" style={{ maxWidth: 740, margin: '12px auto', textAlign: 'center', padding: 28 }}>
+        {isPending ? (
+          <div style={{ width: 56, height: 56, borderRadius: '50%', background: '#fff8e1', border: '2px solid #f59e0b', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 12px', fontSize: 26 }}>
+            ⏳
+          </div>
+        ) : (
+          <CheckCircle2 size={54} color="#388e3c" style={{ margin: '0 auto 10px' }} />
+        )}
+        <h1 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800 }}>
+          {isPending ? 'Payment Proof Submitted · Pending Admin Confirmation' : `Order ${order.status}!`}
+        </h1>
         <p style={{ margin: '0 0 18px', color: '#555' }}>
-          Order <strong>#{order.id}</strong> · Expected delivery by <strong>{order.expectedDate}</strong>
+          Order <strong>#{order.id}</strong> ·{' '}
+          {isPending
+            ? 'Our Admin will verify your payment screenshot shortly to confirm your order.'
+            : <>Expected delivery by <strong>{order.expectedDate}</strong></>}
         </p>
 
         <div style={{ textAlign: 'left', background: '#fafbfd', border: '1px solid #e6e8ec', borderRadius: 8, padding: 16, marginBottom: 18 }}>
+          <div className="sum-row"><span>Order Status</span><span className={`st-pill ${order.status}`} data-status={order.status}>{order.status}</span></div>
           <div className="sum-row"><span>Payment Method</span><strong>{order.paymentMethod}</strong></div>
-          {order.paymentDetail && <div className="sum-row"><span>Payment Detail</span><span>{order.paymentDetail}</span></div>}
-          <div className="sum-row"><span>Delivery Address</span><span>{order.address.name}, {order.address.line}, {order.address.city} - {order.address.pin}</span></div>
-          <div className="sum-row"><span>Total Paid / Payable</span><strong>{formatINR(order.total)}</strong></div>
+          {order.paymentDetail && <div className="sum-row"><span>Payment Reference</span><span>{order.paymentDetail}</span></div>}
+          {order.paymentMeta?.utrNumber && <div className="sum-row"><span>UTR / Txn ID</span><strong>{order.paymentMeta.utrNumber}</strong></div>}
+          {order.paymentMeta && order.paymentMeta.codBalanceDue > 0 && (
+            <>
+              <div className="sum-row"><span>Paid Now (COD Advance)</span><strong style={{ color: '#388e3c' }}>{formatINR(order.paymentMeta.paidNow)}</strong></div>
+              <div className="sum-row"><span>Payable on Delivery</span><strong style={{ color: '#e65100' }}>{formatINR(order.paymentMeta.codBalanceDue)}</strong></div>
+            </>
+          )}
+          <div className="sum-row"><span>Delivery Address</span><span>{order.address.name} ({order.address.mobile}), {order.address.line}, {order.address.city} - {order.address.pin}</span></div>
+          <div className="sum-row"><span>Total Order Value</span><strong>{formatINR(order.total)}</strong></div>
+          {order.paymentProofUrl && (
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #eef0f3', display: 'flex', alignItems: 'center', gap: 12 }}>
+              <img src={order.paymentProofUrl} alt="Uploaded Payment Proof" className="proof-preview" style={{ maxWidth: 96, maxHeight: 96 }} />
+              <div style={{ fontSize: 12.5, color: '#555' }}>
+                <strong>Uploaded Payment Screenshot</strong><br />
+                Submitted for Admin verification. Status will automatically turn <strong>Confirmed</strong> once approved.
+              </div>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <a href={`#/track/${order.id}`} className="btn-primary">Track Order Live</a>
+          <a href={`#/track/${order.id}`} className="btn-primary">Track Verification Status</a>
           <a href="#/orders" className="btn-outline">View All Orders</a>
           <a href="#/" className="btn-cta">Continue Shopping</a>
         </div>
@@ -105,7 +134,7 @@ export const OrdersPage: React.FC<{
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <span className={`st-pill ${o.status}`}>{o.status}</span>
+              <span className={`st-pill ${o.status}`} data-status={o.status}>{o.status}</span>
               <strong style={{ fontSize: 16 }}>{formatINR(o.total)}</strong>
             </div>
           </div>
@@ -113,7 +142,7 @@ export const OrdersPage: React.FC<{
           <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
             {o.items.map((it) => (
               <div key={it.pid} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <img src={it.snap.img} alt={it.snap.name} className="ord-thumb" />
+                <img src={it.snap.img} alt={it.snap.name} className="ord-thumb" referrerPolicy="no-referrer" />
                 <div style={{ flex: 1 }}>
                   <a href={`#/p/${it.pid}`} style={{ fontWeight: 600 }}>{it.snap.name}</a>
                   <div style={{ fontSize: 12, color: '#666' }}>Qty: {it.qty} · {formatINR(it.snap.price)}</div>
@@ -217,8 +246,14 @@ export const TrackOrderPage: React.FC<{
             <h1 style={{ margin: 0, fontSize: 20 }}>Tracking Order #{order.id}</h1>
             <span style={{ fontSize: 13, color: '#666' }}>Expected Delivery: {order.expectedDate}</span>
           </div>
-          <span className={`st-pill ${order.status}`}>{order.status}</span>
+          <span className={`st-pill ${order.status}`} data-status={order.status}>{order.status}</span>
         </div>
+
+        {order.status === 'Pending Verification' && (
+          <div style={{ background: '#fff8e1', border: '1px solid #fbbf24', color: '#92400e', padding: 12, borderRadius: 8, marginBottom: 14, fontSize: 13 }}>
+            ⏳ <strong>Pending Admin Payment Verification:</strong> Your payment screenshot{order.paymentMeta?.utrNumber ? ` (UTR: ${order.paymentMeta.utrNumber})` : ''} is being reviewed by Admin. Once approved, your order status will switch to <strong>Confirmed</strong>.
+          </div>
+        )}
 
         {order.status !== 'Cancelled' ? (
           <div className="track-5">

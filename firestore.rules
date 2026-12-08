@@ -162,16 +162,18 @@ service cloud.firestore {
 
     function isValidOrder(data) {
       return data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt', 'expectedDate', 'status', 'paymentMethod', 'discount', 'deliveryFee', 'gatewayFee', 'codFee', 'walletUsed', 'total', 'address', 'timeline', 'items'])
-        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'createdAt', 'updatedAt', 'expectedDate', 'status', 'paymentMethod', 'paymentDetail', 'couponCode', 'discount', 'deliveryFee', 'gatewayFee', 'codFee', 'walletUsed', 'total', 'address', 'timeline', 'items'])
+        && data.keys().hasOnly(['id', 'userId', 'userEmail', 'createdAt', 'updatedAt', 'expectedDate', 'status', 'paymentMethod', 'paymentDetail', 'paymentProofUrl', 'paymentMeta', 'couponCode', 'discount', 'deliveryFee', 'gatewayFee', 'codFee', 'walletUsed', 'total', 'address', 'timeline', 'items'])
         && isValidId(data.id)
         && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
         && (!data.keys().hasAny(['userEmail']) || (data.userEmail is string && data.userEmail.size() <= 160))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && data.expectedDate is string && data.expectedDate.size() >= 1 && data.expectedDate.size() <= 60
-        && data.status in ['Confirmed', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled']
+        && data.status in ['Pending Verification', 'Confirmed', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled']
         && data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 80
-        && (!data.keys().hasAny(['paymentDetail']) || (data.paymentDetail is string && data.paymentDetail.size() <= 120))
+        && (!data.keys().hasAny(['paymentDetail']) || (data.paymentDetail is string && data.paymentDetail.size() <= 240))
+        && (!data.keys().hasAny(['paymentProofUrl']) || (data.paymentProofUrl is string && data.paymentProofUrl.size() >= 20 && data.paymentProofUrl.size() <= 250000 && data.paymentProofUrl.matches('^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$')))
+        && (!data.keys().hasAny(['paymentMeta']) || data.paymentMeta is map)
         && (!data.keys().hasAny(['couponCode']) || (data.couponCode is string && data.couponCode.size() <= 32))
         && data.discount is number && data.discount >= 0
         && data.deliveryFee is number && data.deliveryFee >= 0
@@ -311,7 +313,8 @@ service cloud.firestore {
       allow create: if isSignedInVerified() && isValidId(orderId) && isValidOrder(incoming())
         && incoming().id == orderId
         && incoming().userId == request.auth.uid
-        && incoming().status == 'Confirmed'
+        && incoming().status == 'Pending Verification'
+        && incoming().keys().hasAll(['paymentProofUrl'])
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isSignedInVerified() && isValidId(orderId) && isValidOrder(incoming())
